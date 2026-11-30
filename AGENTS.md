@@ -1,20 +1,26 @@
-# Repository Guidelines
+# Правила репозитория
 
-## Project Organization
+## Структура проекта
 
-The repository contains two projects: `frontend/` and `backend/`. Follow the `AGENTS.md` in each directory for project-specific instructions. Run commands from the relevant project directory.
+Репозиторий содержит два проекта: `frontend/` и `backend/`. Следуйте инструкциям из `AGENTS.md` в соответствующем каталоге. Запускайте команды из каталога нужного проекта.
 
-## Changes and Validation
+## Изменения и проверки
 
-Keep changes focused and consistent with the existing code. Validate each affected project using its documented checks, and add focused tests for new behavior where practical.
+Вносите точечные изменения в соответствии с существующим кодом. Проверяйте каждый затронутый проект с помощью описанных для него проверок и по возможности добавляйте целевые тесты для нового поведения.
 
-## Commits and Pull Requests
+## Коммиты и запросы на слияние
 
-Use concise, imperative commit subjects. For pull requests, describe the change and validation performed and link relevant issues. No repository-specific commit convention has been verified.
+В запросах на слияние описывайте изменения и выполненные проверки, а также указывайте ссылки на связанные задачи.
+
+## GitHub Flow
+
+- Перед началом каждой задачи создавайте отдельную ветку от актуальной основной ветки.
+- Именуйте ветки в формате `feat/<название-фичи-транслитом>` или `fix/<название-исправления-транслитом>`, например `feat/lichnyy-kabinet` или `fix/oshibka-vhoda`.
+- После завершения задачи создавайте запрос на слияние и вливайте изменения в основную ветку через него.
 
 ## Коммиты
 - Формат: Conventional Commits (feat, fix, refactor, test, docs, chore)
 - Заголовок до 72 символов, в повелительном наклонении
-- Без эмодзи, без significantly improved и прочей воды
+- Без эмодзи, без фраз вроде «значительно улучшено» и прочей воды
 - Тело - только если нужно объяснить почему, а не что
 - Один логический шаг - один коммит
