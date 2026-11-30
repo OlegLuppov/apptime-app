@@ -3,7 +3,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { errorMessage, login, logout, refresh, register, SessionChangedError, setAccessToken, type Credentials, type Registration, type Tokens } from "@/lib/auth-api";
 
-// ЭТОТ КОММЕНТ ДЛЯ ПРОВЕРКИ РЕШЕНИЯ КОНФЛИКТА
 type Session =
   | { status: "loading" }
   | { status: "anonymous" }
