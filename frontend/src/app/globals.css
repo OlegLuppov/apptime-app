@@ -61,11 +61,12 @@ button { cursor: pointer; }
 .field select { width: 100%; min-height: 53px; background: white; border: 1px solid #e0e5dc; border-radius: 8px; padding: 0 15px; color: var(--ink); font: inherit; }
 .monitor-form-actions { display: flex; align-items: center; gap: 22px; }
 .monitor-cancel { background: none; border: 0; color: #788175; }
-.monitor-list { list-style: none; padding: 0; margin: 0 0 40px; border-top: 1px solid var(--line); }
-.monitor-list li { display: flex; justify-content: space-between; align-items: center; gap: 20px; padding: 22px 0; border-bottom: 1px solid var(--line); }
-.monitor-list strong { overflow-wrap: anywhere; font-size: 15px; }
-.monitor-list p { color: #788175; font-size: 13px; margin: 8px 0 0; }
-.monitor-list li > span { color: #607b50; background: #e9f2df; border-radius: 20px; padding: 7px 12px; font-size: 12px; }
+.monitor-list { display: grid; gap: 12px; list-style: none; padding: 0; margin: 0 0 40px; }
+.monitor-list li { display: flex; justify-content: space-between; align-items: center; gap: 24px; padding: 22px 24px; background: #fffefa; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 4px 16px #283f2908; }
+.monitor-list li > div { min-width: 0; }
+.monitor-list strong { display: block; overflow-wrap: anywhere; font-size: 15px; line-height: 1.5; }
+.monitor-list p { color: #788175; font-size: 13px; line-height: 1.5; margin: 6px 0 0; }
+.monitor-list li > span { flex: none; color: #526d43; background: #edf4e5; border-radius: 20px; padding: 7px 12px; font-size: 12px; font-weight: 700; }
 .profile-actions { position: relative; display: flex; align-items: center; gap: 16px; min-width: 0; }
 .profile-menu { position: relative; z-index: 2; }
 .profile-menu summary { list-style: none; display: flex; align-items: center; gap: 10px; cursor: pointer; font-size: 13px; font-weight: 700; }
@@ -145,6 +146,7 @@ button.profile-logout { border: 0; background: transparent; padding: 10px 0; col
 }
 @media (max-width: 650px) {
   .monitor-heading { align-items: flex-start; flex-direction: column; margin: 45px 0 28px; }
+  .monitor-list li { align-items: flex-start; flex-direction: column; gap: 14px; padding: 18px; }
   .dashboard-shell { padding: 0 6%; }
   .dashboard-header { height: 76px; }
   .profile-summary { display: none; }
