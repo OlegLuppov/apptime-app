@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: apptime
+      POSTGRES_USER: apptime
+      POSTGRES_PASSWORD: apptime_dev
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-55432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./backend/migrations/001_auth.sql:/docker-entrypoint-initdb.d/001_auth.sql:ro
+      - ./backend/migrations/002_avatar.sql:/docker-entrypoint-initdb.d/002_avatar.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U apptime -d apptime"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgres_data:

@@ -1,0 +1,99 @@
+# Backend
+
+Go API регистрации и авторизации с PostgreSQL. Из корня проекта `docker compose up` запускает только PostgreSQL; backend запускается отдельно.
+
+Для общего запуска frontend, backend и PostgreSQL см. [README проекта](../README.md).
+
+## Запуск локально (PowerShell)
+
+В корне проекта:
+
+```powershell
+docker compose up -d
+docker compose ps
+```
+
+Дождитесь состояния `healthy`. PostgreSQL доступен на `localhost:55432`; порт хоста можно изменить переменной `POSTGRES_PORT` при запуске Compose. При первом создании тома PostgreSQL автоматически применяет обе миграции. Если существующий том ещё не содержит таблиц авторизации, примените миграции вручную из корня проекта:
+
+```powershell
+Get-Content -Raw backend/migrations/001_auth.sql | docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U apptime -d apptime
+Get-Content -Raw backend/migrations/002_avatar.sql | docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U apptime -d apptime
+```
+
+При создании нового тома обе миграции применяются автоматически. Backend также применяет `002_avatar.sql` при запуске, если столбца ещё нет; пользователю базы для этого нужны права владельца таблицы `users`. Если миграция не удалась, сервер не запустится и сообщит причину в журнале.
+
+Затем из каталога `backend`:
+
+```powershell
+$env:DATABASE_URL = 'postgres://apptime:apptime_dev@localhost:55432/apptime?sslmode=disable'
+$jwtSecretBytes = New-Object byte[] 32
+[Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($jwtSecretBytes)
+$env:JWT_SECRET = [Convert]::ToBase64String($jwtSecretBytes)
+$env:FRONTEND_ORIGIN = 'http://localhost:3000'
+go run ./cmd/server
+```
+
+`DATABASE_URL` и `JWT_SECRET` обязательны; секрет должен содержать не менее 32 байт. Сохраняйте один и тот же случайный секрет между перезапусками: его смена инвалидирует ранее выданные JWT. `FRONTEND_ORIGIN` — один точный origin без завершающего `/`, по умолчанию `http://localhost:3000`. `SERVER_ADDR` по умолчанию `:8080`. Учётные данные Compose предназначены только для локальной разработки.
+
+Аватары хранятся в `backend/uploads/avatars` (путь относительно рабочего каталога backend); каталог исключён из Git. Путь можно изменить через `AVATAR_DIR`. При замене аватара старые файлы остаются в каталоге.
+
+Универсальные файлы хранятся в `backend/uploads/files`, который также исключён из Git. Путь можно изменить через `FILE_DIR`. Исходный файл и созданный из него аватар хранятся отдельно; неиспользуемые загрузки автоматически не удаляются.
+
+## API
+
+Все ответы с токенами содержат JSON вида `{"access_token":"...","expires_in":86400}`. JWT действует один день. Refresh-токен действует 30 дней, передаётся только через cookie `refresh_token` с атрибутами `HttpOnly`, `Secure`, `SameSite=None` и путём `/auth/refresh`. При каждом обновлении выдаётся новый refresh-токен, а старый становится недействительным.
+
+Запросы регистрации и входа принимают JSON (`Content-Type: application/json`):
+
+| Запрос | Тело | Успешный ответ |
+| --- | --- | --- |
+| `POST /auth/register` | `{"email":"alice@example.com","name":"Alice","password":"password1"}` | `201`, JWT и refresh cookie |
+| `POST /auth/login` | `{"email":"alice@example.com","password":"password1"}` | `200`, JWT и refresh cookie |
+| `POST /auth/refresh` | Без тела; отправить refresh cookie | `200`, новый JWT и refresh cookie |
+| `POST /auth/profile` | Заголовок `Authorization: Bearer <JWT>` | `200`, имя, email и `avatar_url` |
+| `POST /auth/profile/update` | Заголовок `Authorization: Bearer <JWT>`, JSON `{"name":"Alice"}` | `200`, сохранённый профиль |
+| `POST /auth/profile/avatar` | Bearer JWT, multipart-поля `name` и файл `avatar` | `200`, сохранённый профиль |
+| `POST /files` | Bearer JWT, multipart-поле `file` | `201`, JSON `{"url":"/files/…","name":"…","size":123}` |
+| `GET /files/{owner}/{id}` | Bearer JWT владельца файла | Исходный файл как вложение |
+| `POST /auth/profile/avatar/from-file` | Bearer JWT, JSON `{"name":"Alice","file_url":"/files/…"}` | `200`, сохранённый профиль |
+| `GET /avatars/{filename}` | Без авторизации | Изображение аватара |
+| `POST /auth/refresh/logout` | Без тела; отправить refresh cookie | `204`, сессия отозвана и cookie удалена |
+
+Email нормализуется в нижний регистр и должен быть уникальным; имя обязательно, не более 100 символов; пароль должен занимать от 8 до 72 байт. Ошибки возвращаются в JSON с полем `error`: `400` — некорректные данные, `401` — неверные учётные данные или refresh-токен, `403` — запрещённый origin, `409` — email уже зарегистрирован, `415` — неподдерживаемый тип содержимого, `500` — внутренняя ошибка.
+
+Загрузка принимает PNG или JPEG до 5 МБ и размером не более 4096 × 4096 пикселей. При превышении размера возвращается `413`. `avatar_url` — относительный путь к публичному изображению; при отсутствии аватара это пустая строка.
+
+`POST /files` принимает файлы любого типа размером до 25 МБ, включая пустые. Исходное имя и размер возвращаются вместе с URL; скачать файл и применить его как аватар может только загрузивший пользователь. Файлы выдаются как вложения с `application/octet-stream`. Для аватаров сохраняются ограничения PNG/JPEG: сначала загрузите файл через `/files`, затем передайте URL в `/auth/profile/avatar/from-file`. Старый multipart-запрос `/auth/profile/avatar` сохранён для совместимости.
+
+Пример в браузере с origin, указанного в `FRONTEND_ORIGIN`:
+
+```javascript
+const registration = await fetch('http://localhost:8080/auth/register', {
+  method: 'POST',
+  credentials: 'include',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ email: 'alice@example.com', name: 'Alice', password: 'password1' }),
+});
+const { access_token } = await registration.json();
+
+const refresh = await fetch('http://localhost:8080/auth/refresh', {
+  method: 'POST',
+  credentials: 'include',
+});
+const updated = await refresh.json();
+```
+
+Для refresh обязательно передавать заголовок `Origin`, совпадающий с `FRONTEND_ORIGIN`; браузер делает это автоматически. Для production требуется HTTPS. На локальном `localhost` современные браузеры допускают `Secure` cookie по HTTP; используйте одинаковый hostname для frontend и backend. Если frontend и backend находятся на разных сайтах, ограничения браузера на сторонние cookie могут препятствовать авторизации.
+
+## Проверка
+
+Из `backend`:
+
+```powershell
+go build ./...
+go test ./...
+$env:TEST_DATABASE_URL = 'postgres://apptime:apptime_dev@localhost:55432/apptime?sslmode=disable'
+go test ./... -count=1
+```
+
+Без `TEST_DATABASE_URL` интеграционные тесты пропускаются. Каждый тест создаёт отдельную временную схему, применяет к ней миграцию и удаляет схему после проверки. У указанного пользователя должны быть права на создание схемы.

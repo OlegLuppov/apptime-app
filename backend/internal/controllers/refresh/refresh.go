@@ -1,0 +1,30 @@
+package refresh
+
+import (
+	"context"
+	"net/http"
+	"strings"
+
+	"apptime/backend/internal/auth"
+	"apptime/backend/internal/httpresponse"
+)
+
+type Service interface {
+	Refresh(context.Context, string) (auth.Tokens, error)
+}
+
+func New(service Service, origin string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Origin") != origin {
+			httpresponse.Error(w, http.StatusForbidden, "origin not allowed")
+			return
+		}
+		cookie, err := r.Cookie("refresh_token")
+		if err != nil || strings.TrimSpace(cookie.Value) == "" {
+			httpresponse.Error(w, http.StatusUnauthorized, "invalid credentials or refresh token")
+			return
+		}
+		tokens, err := service.Refresh(r.Context(), cookie.Value)
+		httpresponse.Tokens(w, tokens, err, http.StatusOK)
+	}
+}

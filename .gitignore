@@ -1,0 +1,4 @@
+/.dev-jwt-secret
+
+/backend/uploads/avatars/
+/backend/uploads/files/
