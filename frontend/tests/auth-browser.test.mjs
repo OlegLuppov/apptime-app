@@ -401,6 +401,80 @@ test("выход на узком экране сообщает об ошибке
   } finally { await context.close(); await browser.close(); }
 });
 
+for (const scenario of [
+  { name: "вход", path: "/login", valid: true },
+  { name: "регистрация", path: "/register", valid: true },
+  { name: "отозванная сессия", path: "/login", valid: false },
+]) {
+  test(`${scenario.name}: выход в другой вкладке во время авторизации`, { timeout: 30000 }, async () => {
+    const browser = await chromium.launch({ executablePath: browserPath, headless: true });
+    const context = await browser.newContext();
+    const cors = { "access-control-allow-origin": origin, "access-control-allow-credentials": "true", "access-control-allow-methods": "POST", "access-control-allow-headers": "Content-Type, Authorization" };
+    let releaseLogout, releaseLogin, notifyLogoutStarted;
+    const logoutGate = new Promise((resolve) => { releaseLogout = resolve; });
+    const loginGate = new Promise((resolve) => { releaseLogin = resolve; });
+    const logoutStarted = new Promise((resolve) => { notifyLogoutStarted = resolve; });
+    let authorizations = [];
+    try {
+      await context.route("http://localhost:8080/monitors**", (route) => route.fulfill({ status: route.request().method() === "OPTIONS" ? 204 : 200, headers: cors, ...(route.request().method() === "OPTIONS" ? {} : { json: [] }) }));
+      await context.route("http://localhost:8080/auth/**", async (route) => {
+        const request = route.request();
+        if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+        const path = new URL(request.url()).pathname;
+        if (path === "/auth/profile") {
+          authorizations.push(request.headers().authorization);
+          return route.fulfill({ status: 200, headers: cors, json: { name: "Алиса", email: "alice@example.com" } });
+        }
+        if (path === "/auth/refresh/logout") {
+          notifyLogoutStarted();
+          await logoutGate;
+          return route.fulfill({ status: 204, headers: { ...cors, "set-cookie": "refresh_token=; Max-Age=0; HttpOnly; Secure; SameSite=None; Path=/auth/refresh" } });
+        }
+        if (path === "/auth/login" || path === "/auth/register") {
+          const email = request.postDataJSON().email;
+          if (email === "second@example.com") await loginGate;
+          return route.fulfill({ status: 200, headers: { ...cors, "set-cookie": `refresh_token=${email === "second@example.com" ? "second" : "first"}; HttpOnly; Secure; SameSite=None; Path=/auth/refresh` }, json: { access_token: email === "second@example.com" ? "second-jwt" : "first-jwt", expires_in: 86400 } });
+        }
+        const cookie = (await request.allHeaders()).cookie || "";
+        if (!cookie.includes("refresh_token=second") || !scenario.valid) return route.fulfill({ status: 401, headers: cors });
+        return route.fulfill({ status: 200, headers: { ...cors, "set-cookie": "refresh_token=rotated; HttpOnly; Secure; SameSite=None; Path=/auth/refresh" }, json: { access_token: "rotated-jwt", expires_in: 86400 } });
+      });
+      const first = await context.newPage();
+      const second = await context.newPage();
+      await Promise.all([first.goto(`${frontendUrl}/login`), second.goto(`${frontendUrl}${scenario.path}`)]);
+      await first.getByLabel("Email").fill("first@example.com");
+      await first.getByLabel("Пароль", { exact: true }).fill("password1");
+      await first.getByRole("button", { name: "Войти", exact: true }).click();
+      await first.getByRole("button", { name: "Меню профиля" }).waitFor();
+      await second.getByLabel("Email").fill("second@example.com");
+      await second.getByLabel("Пароль", { exact: true }).fill("password1");
+      if (scenario.path === "/register") await second.getByLabel("Имя").fill("Алиса");
+      await second.evaluate(() => {
+        window.__logoutSeen = new Promise((resolve) => {
+          const channel = new BroadcastChannel("apptime-auth");
+          channel.onmessage = (event) => { if (event.data === "logout") { channel.close(); resolve(); } };
+        });
+      });
+      await first.getByRole("button", { name: /Выйти из аккаунта/ }).click();
+      await logoutStarted;
+      await second.getByRole("button", { name: scenario.path === "/register" ? "Создать аккаунт" : "Войти", exact: true }).click();
+      releaseLogout();
+      await second.evaluate(() => window.__logoutSeen);
+      releaseLogin();
+      if (scenario.valid) {
+        await second.getByRole("button", { name: "Меню профиля" }).waitFor();
+        await second.getByRole("button", { name: "Меню профиля" }).click();
+        await second.getByText("alice@example.com", { exact: true }).waitFor();
+        assert.equal(authorizations.at(-1), "Bearer rotated-jwt");
+        assert.equal((await context.cookies()).find((entry) => entry.name === "refresh_token")?.value, "rotated");
+      } else {
+        await second.getByRole("alert").getByText("Сессия изменилась в другой вкладке. Попробуйте ещё раз.").waitFor();
+        assert.equal(new URL(second.url()).pathname, scenario.path);
+      }
+    } finally { releaseLogout(); releaseLogin(); await context.close(); await browser.close(); }
+  });
+}
+
 test("JWT обновляется до истечения срока", async () => {
   const browser = await chromium.launch({ executablePath: browserPath, headless: true });
   const context = await browser.newContext();

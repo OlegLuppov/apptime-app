@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { errorMessage, login, logout, refresh, register, setAccessToken, type Credentials, type Registration, type Tokens } from "@/lib/auth-api";
+import { errorMessage, login, logout, refresh, register, SessionChangedError, setAccessToken, type Credentials, type Registration, type Tokens } from "@/lib/auth-api";
 
 type Session =
   | { status: "loading" }
@@ -66,16 +66,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => { window.clearTimeout(timer); window.removeEventListener("focus", onFocus); };
   }, [session, restore]);
 
-  async function signIn(credentials: Credentials) {
+  async function authenticate(operation: () => Promise<Tokens>) {
     const current = generation.current;
-    const tokens = await login(credentials);
-    if (current === generation.current) { generation.current++; acceptTokens(tokens); }
+    let tokens = await operation();
+    if (current !== generation.current) {
+      // A different tab changed the session while the request was in flight.
+      // The response may already have installed a new refresh cookie.
+      const reconciliation = generation.current;
+      const restored = await refresh();
+      if (reconciliation !== generation.current || !restored) throw new SessionChangedError();
+      tokens = restored;
+    }
+    generation.current++;
+    acceptTokens(tokens);
+  }
+
+  async function signIn(credentials: Credentials) {
+    await authenticate(() => login(credentials));
   }
 
   async function signUp(credentials: Registration) {
-    const current = generation.current;
-    const tokens = await register(credentials);
-    if (current === generation.current) { generation.current++; acceptTokens(tokens); }
+    await authenticate(() => register(credentials));
   }
 
   async function signOut() {

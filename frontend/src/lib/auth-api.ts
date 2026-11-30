@@ -41,6 +41,8 @@ export class AuthError extends Error {
   }
 }
 
+export class SessionChangedError extends Error {}
+
 const apiUrl = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080").replace(/\/$/, "");
 
 // Access tokens stay in memory and are attached only to authenticated API calls.
@@ -183,6 +185,7 @@ async function profileRequest(path: string, payload?: { name: string; file_url?:
 }
 
 export function errorMessage(error: unknown, mode: "login" | "register" | "session"): string {
+  if (error instanceof SessionChangedError) return "Сессия изменилась в другой вкладке. Попробуйте ещё раз.";
   if (error instanceof AuthError) {
     if (error.status === null) return "Не удалось связаться с сервером. Проверьте подключение и попробуйте снова.";
     if (error.status === 409 && mode === "register") return "Аккаунт с таким email уже существует.";
