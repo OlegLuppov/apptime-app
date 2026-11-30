@@ -12,6 +12,22 @@ export type Registration = Credentials & { name: string };
 export type Profile = { name: string; email: string; avatarUrl: string };
 export type UploadedFile = { url: string; name: string; size: number };
 export type Monitor = { id: number; url: string; interval_seconds: number };
+export const monitorPageSize = 25;
+
+export function mergeMonitors(...groups: Monitor[][]): Monitor[] {
+  const byId = new Map<number, Monitor>();
+  for (const group of groups) for (const item of group) byId.set(item.id, item);
+  return [...byId.values()].sort((a, b) => b.id - a.id);
+}
+
+export function validMonitorUrl(value: string): boolean {
+  const trimmed = value.trim();
+  if (!/^https?:\/\//.test(trimmed) || new TextEncoder().encode(trimmed).length > 2048) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return ["http:", "https:"].includes(parsed.protocol) && !parsed.username && !parsed.password;
+  } catch { return false; }
+}
 
 export class AuthError extends Error {
   status: number | null;
@@ -49,8 +65,8 @@ async function monitorRequest(accessToken: string, path: string, payload?: { url
   try { return await response.json(); } catch { throw new AuthError(500); }
 }
 
-export async function getMonitors(accessToken: string): Promise<Monitor[]> {
-  const data = await monitorRequest(accessToken, "/monitors/list");
+export async function getMonitors(accessToken: string, before?: number): Promise<Monitor[]> {
+  const data = await monitorRequest(accessToken, `/monitors/list${before ? `?before=${before}` : ""}`);
   if (!Array.isArray(data) || !data.every(isMonitor)) throw new AuthError(500);
   return data;
 }

@@ -16,22 +16,39 @@ var monitorsSQL string
 //go:embed 004_monitor_intervals.sql
 var monitorIntervalsSQL string
 
+//go:embed 005_monitor_request_limits.sql
+var monitorRequestLimitsSQL string
+
 // Apply upgrades an existing authentication schema before serving requests.
 func Apply(db *gorm.DB) error {
-	var exists bool
-	if err := db.Raw(`SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('users') AND attname = 'avatar_url' AND NOT attisdropped)`).Scan(&exists).Error; err != nil {
-		return fmt.Errorf("check avatar migration: %w", err)
-	}
-	if !exists {
-		if err := db.Exec(avatarSQL).Error; err != nil {
-			return fmt.Errorf("apply avatar migration: %w", err)
+	return db.Transaction(func(tx *gorm.DB) error {
+		// All instances must hold the same database-wide lock until commit.
+		if err := tx.Exec(`SELECT pg_advisory_xact_lock(1095782477)`).Error; err != nil {
+			return fmt.Errorf("lock migrations: %w", err)
 		}
-	}
-	if err := db.Exec(monitorsSQL).Error; err != nil {
-		return fmt.Errorf("apply monitors migration: %w", err)
-	}
-	if err := db.Exec(monitorIntervalsSQL).Error; err != nil {
-		return fmt.Errorf("apply monitor intervals migration: %w", err)
-	}
-	return nil
+		if err := tx.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY)`).Error; err != nil {
+			return fmt.Errorf("create migration history: %w", err)
+		}
+		for _, migration := range []struct{ version, sql string }{
+			{"002_avatar", avatarSQL},
+			{"003_monitors", monitorsSQL},
+			{"004_monitor_intervals", monitorIntervalsSQL},
+			{"005_monitor_request_limits", monitorRequestLimitsSQL},
+		} {
+			var applied bool
+			if err := tx.Raw(`SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version = ?)`, migration.version).Scan(&applied).Error; err != nil {
+				return fmt.Errorf("check migration %s: %w", migration.version, err)
+			}
+			if applied {
+				continue
+			}
+			if err := tx.Exec(migration.sql).Error; err != nil {
+				return fmt.Errorf("apply migration %s: %w", migration.version, err)
+			}
+			if err := tx.Exec(`INSERT INTO schema_migrations (version) VALUES (?)`, migration.version).Error; err != nil {
+				return fmt.Errorf("record migration %s: %w", migration.version, err)
+			}
+		}
+		return nil
+	})
 }

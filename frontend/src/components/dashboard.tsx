@@ -6,7 +6,7 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/auth-provider";
 import { Brand } from "@/components/brand";
-import { avatarUrl, createMonitor, errorMessage, formatMonitorInterval, getMonitors, getProfile, type Monitor, type Profile, type Tokens } from "@/lib/auth-api";
+import { AuthError, avatarUrl, createMonitor, errorMessage, formatMonitorInterval, getMonitors, getProfile, mergeMonitors, monitorPageSize, validMonitorUrl, type Monitor, type Profile, type Tokens } from "@/lib/auth-api";
 
 export function Dashboard({ tokens }: { tokens: Tokens }) {
   const { signOut } = useAuth();
@@ -20,6 +20,9 @@ export function Dashboard({ tokens }: { tokens: Tokens }) {
   const [monitors, setMonitors] = useState<Monitor[] | null>(null);
   const [monitorError, setMonitorError] = useState("");
   const [monitorAttempt, setMonitorAttempt] = useState(0);
+  const [monitorCursor, setMonitorCursor] = useState<number | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [url, setUrl] = useState("");
   const [interval, setInterval] = useState("1");
@@ -30,20 +33,29 @@ export function Dashboard({ tokens }: { tokens: Tokens }) {
   useEffect(() => {
     let active = true;
     void getMonitors(tokens.accessToken).then(
-      (result) => { if (active) { setMonitors((current) => [...(current || []).filter((item) => !result.some((loaded) => loaded.id === item.id)), ...result]); setMonitorError(""); } },
+      (result) => { if (active) { setMonitors((current) => mergeMonitors(current || [], result)); setMonitorCursor(result.length === monitorPageSize ? result[result.length - 1].id : null); setMonitorError(""); } },
       () => { if (active) setMonitorError("Не удалось загрузить сайты."); },
     );
     return () => { active = false; };
   }, [tokens.accessToken, monitorAttempt]);
 
+  async function loadMore() {
+    if (loadingMore || monitorCursor === null) return;
+    setLoadingMore(true);
+    setMoreError("");
+    try {
+      const result = await getMonitors(tokens.accessToken, monitorCursor);
+      setMonitors((current) => mergeMonitors(current || [], result));
+      setMonitorCursor(result.length === monitorPageSize ? result[result.length - 1].id : null);
+    } catch { setMoreError("Не удалось загрузить остальные сайты."); }
+    finally { setLoadingMore(false); }
+  }
+
   async function handleCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving) return;
     setFormError("");
-    try {
-      const parsed = new URL(url.trim());
-      if (!["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password || url.trim().length > 2048) throw new Error();
-    } catch { setFormError("Введите корректный URL, начиная с http:// или https://."); return; }
+    if (!validMonitorUrl(url)) { setFormError("Введите корректный URL с http:// или https:// длиной до 2048 байт."); return; }
     const seconds = Number(interval) * intervalUnit;
     if (!/^\d+$/.test(interval) || !Number.isSafeInteger(seconds) || seconds < 1 || seconds > 2147483647) {
       setFormError("Введите целый интервал больше нуля (не более 2147483647 секунд).");
@@ -52,12 +64,14 @@ export function Dashboard({ tokens }: { tokens: Tokens }) {
     setSaving(true);
     try {
       const created = await createMonitor(tokens.accessToken, url.trim(), seconds);
-      setMonitors((current) => [created, ...(current || [])]);
+      setMonitors((current) => mergeMonitors(current || [], [created]));
       setUrl("");
       setInterval("1");
       setIntervalUnit(60);
       setShowForm(false);
-    } catch (error) { setFormError(errorMessage(error, "session")); }
+    } catch (error) {
+      setFormError(error instanceof AuthError && error.status === 409 ? "Достигнут лимит в 100 сайтов." : error instanceof AuthError && error.status === 429 ? "Слишком много сайтов за минуту. Попробуйте позже." : errorMessage(error, "session"));
+    }
     finally { setSaving(false); }
   }
 
@@ -121,6 +135,8 @@ export function Dashboard({ tokens }: { tokens: Tokens }) {
         </form>}
         {monitorError && <p role="alert">{monitorError} <button className="inline-button" onClick={() => { setMonitorError(""); setMonitorAttempt((value) => value + 1); }}>Повторить</button></p>}
         {monitors === null ? !monitorError && <p className="monitor-empty">Загружаем сайты…</p> : monitors.length === 0 ? !monitorError && <p className="monitor-empty">Пока нет добавленных сайтов.</p> : <ul className="monitor-list">{monitors.map((monitor) => <li key={monitor.id}><div><strong>{monitor.url}</strong><p>{formatMonitorInterval(monitor.interval_seconds)}</p></div><span>Создана</span></li>)}</ul>}
+        {moreError && <p role="alert">{moreError}</p>}
+        {monitorCursor !== null && <button className="inline-button" type="button" disabled={loadingMore} onClick={() => void loadMore()}>{loadingMore ? "Загружаем…" : "Показать ещё"}</button>}
       </main>
       <footer className="home-footer"><span>© Apptime</span></footer>
     </div>

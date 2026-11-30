@@ -69,6 +69,65 @@ test("поздний ответ списка не скрывает создан�
   } finally { releaseList(); await context.close(); await browser.close(); }
 });
 
+test("поздний ответ создания не дублирует точку из списка", async () => {
+  const browser = await chromium.launch({ executablePath: browserPath, headless: true });
+  const context = await browser.newContext();
+  const cors = { "access-control-allow-origin": origin, "access-control-allow-credentials": "true", "access-control-allow-methods": "POST", "access-control-allow-headers": "Content-Type, Authorization" };
+  let releaseList, releaseCreate;
+  const listGate = new Promise((resolve) => { releaseList = resolve; });
+  const createGate = new Promise((resolve) => { releaseCreate = resolve; });
+  const item = { id: 1, url: "https://new.example", interval_seconds: 60 };
+  try {
+    await context.route("http://localhost:8080/auth/**", async (route) => {
+      if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+      if (route.request().url().endsWith("/profile")) return route.fulfill({ status: 200, headers: cors, json: { name: "Алиса", email: "alice@example.com" } });
+      return route.fulfill({ status: 200, headers: cors, json: { access_token: "jwt", expires_in: 86400 } });
+    });
+    await context.route("http://localhost:8080/monitors**", async (route) => {
+      if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+      if (route.request().url().endsWith("/list")) { await listGate; return route.fulfill({ status: 200, headers: cors, json: [item] }); }
+      releaseList();
+      await createGate;
+      return route.fulfill({ status: 201, headers: cors, json: item });
+    });
+    const page = await context.newPage();
+    await page.goto(frontendUrl);
+    await page.getByRole("button", { name: /Добавить сайт/ }).click();
+    await page.getByLabel("URL сайта").fill(item.url);
+    await page.getByRole("button", { name: "Создать", exact: true }).click();
+    await page.getByText(item.url, { exact: true }).waitFor();
+    releaseCreate();
+    await page.getByRole("heading", { name: "Добавить сайт" }).waitFor({ state: "hidden" });
+    assert.equal(await page.getByText(item.url, { exact: true }).count(), 1);
+  } finally { releaseList(); releaseCreate(); await context.close(); await browser.close(); }
+});
+
+test("список загружает следующую страницу по курсору", async () => {
+  const browser = await chromium.launch({ executablePath: browserPath, headless: true });
+  const context = await browser.newContext();
+  const cors = { "access-control-allow-origin": origin, "access-control-allow-credentials": "true", "access-control-allow-methods": "POST", "access-control-allow-headers": "Content-Type, Authorization" };
+  try {
+    await context.route("http://localhost:8080/auth/**", async (route) => {
+      if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+      if (route.request().url().endsWith("/profile")) return route.fulfill({ status: 200, headers: cors, json: { name: "Алиса", email: "alice@example.com" } });
+      return route.fulfill({ status: 200, headers: cors, json: { access_token: "jwt", expires_in: 86400 } });
+    });
+    await context.route("http://localhost:8080/monitors**", async (route) => {
+      if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+      const before = new URL(route.request().url()).searchParams.get("before");
+      const items = before === null ? Array.from({ length: 25 }, (_, i) => ({ id: 30 - i, url: `https://${30 - i}.example`, interval_seconds: 60 })) : [{ id: 5, url: "https://5.example", interval_seconds: 60 }];
+      if (before !== null) assert.equal(before, "6");
+      return route.fulfill({ status: 200, headers: cors, json: items });
+    });
+    const page = await context.newPage();
+    await page.goto(frontendUrl);
+    await page.getByRole("button", { name: "Показать ещё" }).click();
+    await page.getByText("https://5.example", { exact: true }).waitFor();
+    assert.equal(await page.locator(".monitor-list li").count(), 26);
+    assert.equal(await page.getByRole("button", { name: "Показать ещё" }).count(), 0);
+  } finally { await context.close(); await browser.close(); }
+});
+
 test("создание точки и сохранение после обновления страницы", async () => {
   const browser = await chromium.launch({ executablePath: browserPath, headless: true });
   const context = await browser.newContext();

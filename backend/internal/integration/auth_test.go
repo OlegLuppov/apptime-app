@@ -2,9 +2,11 @@ package integration
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"image"
 	"image/png"
 	"mime/multipart"
@@ -88,8 +90,14 @@ func TestAuthWithPostgres(t *testing.T) {
 	if err := db.Exec(`INSERT INTO monitors (user_id, url, interval_seconds) SELECT id, 'https://legacy.example', 60 FROM users WHERE email = 'existing@example.com'`).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := migrations.Apply(db); err != nil {
-		t.Fatalf("upgrade existing database: %v", err)
+	migrationResults := make(chan error, 4)
+	for i := 0; i < cap(migrationResults); i++ {
+		go func() { migrationResults <- migrations.Apply(db) }()
+	}
+	for i := 0; i < cap(migrationResults); i++ {
+		if err := <-migrationResults; err != nil {
+			t.Fatalf("concurrent migration: %v", err)
+		}
 	}
 	if err := migrations.Apply(db); err != nil {
 		t.Fatalf("repeat migration: %v", err)
@@ -103,6 +111,7 @@ func TestAuthWithPostgres(t *testing.T) {
 		t.Fatalf("existing user after migration: %+v %v", existing, err)
 	}
 	repo := store.New(db)
+	testMonitorLimits(t, db, repo)
 	service, err := auth.New(repo, []byte("01234567890123456789012345678901"))
 	if err != nil {
 		t.Fatal(err)
@@ -297,5 +306,91 @@ func TestAuthWithPostgres(t *testing.T) {
 	}
 	if w = request("/auth/refresh", nil, current); w.Code != http.StatusUnauthorized {
 		t.Fatalf("refresh after logout: %d", w.Code)
+	}
+}
+
+func testMonitorLimits(t *testing.T, db *gorm.DB, repo *store.Store) {
+	t.Helper()
+	ctx := context.Background()
+	t.Run("request rate across concurrent calls", func(t *testing.T) {
+		user := store.User{Email: "request-rate@example.com", Name: "rate", PasswordHash: "hash"}
+		if err := db.Create(&user).Error; err != nil {
+			t.Fatal(err)
+		}
+		type result struct {
+			allowed bool
+			err     error
+		}
+		results := make(chan result, store.MonitorRequestsPerMinute+10)
+		for i := 0; i < cap(results); i++ {
+			go func() { allowed, err := repo.AllowMonitorRequest(ctx, user.ID); results <- result{allowed, err} }()
+		}
+		allowedCount := 0
+		for i := 0; i < cap(results); i++ {
+			r := <-results
+			if r.err != nil {
+				t.Fatal(r.err)
+			}
+			if r.allowed {
+				allowedCount++
+			}
+		}
+		if allowedCount != store.MonitorRequestsPerMinute {
+			t.Fatalf("allowed %d requests", allowedCount)
+		}
+		if err := db.Exec(`UPDATE monitor_request_limits SET window_start = clock_timestamp() - interval '2 minutes' WHERE user_id = ?`, user.ID).Error; err != nil {
+			t.Fatal(err)
+		}
+		if allowed, err := repo.AllowMonitorRequest(ctx, user.ID); err != nil || !allowed {
+			t.Fatalf("new window: %v %v", allowed, err)
+		}
+	})
+	for _, tc := range []struct {
+		name                          string
+		existing, requests, successes int
+		want                          error
+	}{
+		{"rate", 0, 20, store.MonitorRatePerMinute, store.ErrMonitorRate},
+		{"quota", store.MonitorQuota - 1, 2, 1, store.ErrMonitorQuota},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			user := store.User{Email: tc.name + "@example.com", Name: tc.name, PasswordHash: "hash"}
+			if err := db.Create(&user).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Exec(`INSERT INTO monitors (user_id, url, interval_seconds, created_at) SELECT ?, 'https://old.example', 60, clock_timestamp() - interval '2 minutes' FROM generate_series(1, ?)`, user.ID, tc.existing).Error; err != nil {
+				t.Fatal(err)
+			}
+			results := make(chan error, tc.requests)
+			for i := 0; i < tc.requests; i++ {
+				go func() {
+					results <- repo.CreateMonitor(ctx, &store.Monitor{UserID: user.ID, URL: "https://new.example", IntervalSeconds: 60})
+				}()
+			}
+			successes := 0
+			for i := 0; i < tc.requests; i++ {
+				if err := <-results; err == nil {
+					successes++
+				} else if !errors.Is(err, tc.want) {
+					t.Fatalf("create: %v", err)
+				}
+			}
+			if successes != tc.successes {
+				t.Fatalf("created %d, want %d", successes, tc.successes)
+			}
+			first, err := repo.ListMonitors(ctx, user.ID, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.name == "quota" {
+				if len(first) != store.MonitorPageSize {
+					t.Fatalf("first page: %d", len(first))
+				}
+				second, err := repo.ListMonitors(ctx, user.ID, first[len(first)-1].ID)
+				if err != nil || len(second) != store.MonitorPageSize || second[0].ID >= first[len(first)-1].ID {
+					t.Fatalf("second page: %+v %v", second, err)
+				}
+			}
+		})
 	}
 }

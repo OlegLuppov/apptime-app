@@ -9,17 +9,61 @@ import (
 	"apptime/backend/internal/store"
 )
 
-type fakeMonitors struct{ items []store.Monitor }
+type fakeMonitors struct {
+	items     []store.Monitor
+	denied    bool
+	createErr error
+}
+
+func (f *fakeMonitors) AllowMonitorRequest(context.Context, int64) (bool, error) {
+	return !f.denied, nil
+}
 
 func (f *fakeMonitors) CreateMonitor(_ context.Context, monitor *store.Monitor) error {
+	if f.createErr != nil {
+		return f.createErr
+	}
 	monitor.ID = int64(len(f.items) + 1)
 	f.items = append(f.items, *monitor)
 	return nil
 }
-func (f *fakeMonitors) ListMonitors(_ context.Context, userID int64) ([]store.Monitor, error) {
+
+func TestMonitorLimitsAndCursor(t *testing.T) {
+	repo := &fakeMonitors{}
+	handler := NewWithStorageDirs(&fakeAuth{}, "http://localhost:3000", t.TempDir(), t.TempDir(), repo)
+	request := func(path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer jwt")
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		return w
+	}
+	body := `{"url":"https://example.com","interval_seconds":60}`
+	repo.createErr = store.ErrMonitorQuota
+	if w := request("/monitors", body); w.Code != 409 {
+		t.Fatalf("quota: %d", w.Code)
+	}
+	repo.createErr = store.ErrMonitorRate
+	if w := request("/monitors", body); w.Code != 429 || w.Header().Get("Retry-After") != "60" {
+		t.Fatalf("creation rate: %d", w.Code)
+	}
+	repo.denied = true
+	if w := request("/monitors/list", ""); w.Code != 429 || w.Header().Get("Retry-After") != "60" {
+		t.Fatalf("request rate: %d", w.Code)
+	}
+	repo.denied = false
+	for _, cursor := range []string{"-1", "0", "abc", "9223372036854775808"} {
+		if w := request("/monitors/list?before="+cursor, ""); w.Code != 400 {
+			t.Fatalf("cursor %q: %d", cursor, w.Code)
+		}
+	}
+}
+func (f *fakeMonitors) ListMonitors(_ context.Context, userID, before int64) ([]store.Monitor, error) {
 	items := []store.Monitor{}
-	for _, item := range f.items {
-		if item.UserID == userID {
+	for i := len(f.items) - 1; i >= 0 && len(items) < store.MonitorPageSize; i-- {
+		item := f.items[i]
+		if item.UserID == userID && (before == 0 || item.ID < before) {
 			items = append(items, item)
 		}
 	}

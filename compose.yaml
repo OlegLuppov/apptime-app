@@ -13,6 +13,7 @@ services:
       - ./backend/migrations/002_avatar.sql:/docker-entrypoint-initdb.d/002_avatar.sql:ro
       - ./backend/migrations/003_monitors.sql:/docker-entrypoint-initdb.d/003_monitors.sql:ro
       - ./backend/migrations/004_monitor_intervals.sql:/docker-entrypoint-initdb.d/004_monitor_intervals.sql:ro
+      - ./backend/migrations/005_monitor_request_limits.sql:/docker-entrypoint-initdb.d/005_monitor_request_limits.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U apptime -d apptime"]
       interval: 5s

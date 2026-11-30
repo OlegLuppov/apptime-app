@@ -1,12 +1,24 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { AuthError, downloadFile, errorMessage, formatMonitorInterval, getMonitors, getProfile, login, refresh, register, updateProfile, uploadAvatar, uploadFile, validateCredentials } from "../src/lib/auth-api.ts";
+import { AuthError, downloadFile, errorMessage, formatMonitorInterval, getMonitors, getProfile, login, mergeMonitors, refresh, register, updateProfile, uploadAvatar, uploadFile, validMonitorUrl, validateCredentials } from "../src/lib/auth-api.ts";
+
+test("URL и объединение точек учитывают байты и повторяющиеся ID", () => {
+  const prefix = "https://example.com/";
+  assert.equal(validMonitorUrl(prefix + "я".repeat(1014)), true);
+  assert.equal(validMonitorUrl(prefix + "я".repeat(1015)), false);
+  assert.equal(validMonitorUrl("https:example.com"), false);
+  assert.equal(validMonitorUrl("https://user:pass@example.com"), false);
+  const item = { id: 1, url: prefix, interval_seconds: 60 };
+  assert.deepEqual(mergeMonitors([item], [item]), [item]);
+});
 
 test("пустой список и произвольные интервалы точек", async () => {
   const previousFetch = globalThis.fetch;
   try {
     globalThis.fetch = async () => Response.json([]);
     assert.deepEqual(await getMonitors("jwt"), []);
+    globalThis.fetch = async (url) => { assert.equal(url, "http://localhost:8080/monitors/list?before=42"); return Response.json([]); };
+    assert.deepEqual(await getMonitors("jwt", 42), []);
     globalThis.fetch = async () => Response.json([{ id: 1, url: "https://example.com", interval_seconds: 420 }]);
     assert.equal((await getMonitors("jwt"))[0].interval_seconds, 420);
     for (const [seconds, expected] of [[7, "Интервал: 7 секунд"], [60, "Интервал: 1 минута"], [600, "Интервал: 10 минут"], [7200, "Интервал: 2 часа"], [11, "Интервал: 11 секунд"], [21, "Интервал: 21 секунда"]]) {
