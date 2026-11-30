@@ -11,6 +11,7 @@ export type Credentials = {
 export type Registration = Credentials & { name: string };
 export type Profile = { name: string; email: string; avatarUrl: string };
 export type UploadedFile = { url: string; name: string; size: number };
+export type Monitor = { id: number; url: string; interval_seconds: number };
 
 export class AuthError extends Error {
   status: number | null;
@@ -23,6 +24,42 @@ export class AuthError extends Error {
 }
 
 const apiUrl = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080").replace(/\/$/, "");
+
+function isMonitor(value: unknown): value is Monitor {
+  if (!value || typeof value !== "object") return false;
+  const item = value as Record<string, unknown>;
+  return Number.isSafeInteger(item.id) && (item.id as number) > 0 && typeof item.url === "string" && Number.isSafeInteger(item.interval_seconds) && (item.interval_seconds as number) > 0 && (item.interval_seconds as number) <= 2147483647;
+}
+
+export function formatMonitorInterval(seconds: number): string {
+  const unit = seconds % 3600 === 0 ? 3600 : seconds % 60 === 0 ? 60 : 1;
+  const value = seconds / unit;
+  const words = unit === 3600 ? ["час", "часа", "часов"] : unit === 60 ? ["минута", "минуты", "минут"] : ["секунда", "секунды", "секунд"];
+  const lastTwo = value % 100;
+  const form = lastTwo >= 11 && lastTwo <= 14 ? 2 : value % 10 === 1 ? 0 : value % 10 >= 2 && value % 10 <= 4 ? 1 : 2;
+  return `Интервал: ${value} ${words[form]}`;
+}
+
+async function monitorRequest(accessToken: string, path: string, payload?: { url: string; interval_seconds: number }): Promise<unknown> {
+  let response: Response;
+  try {
+    response = await fetch(`${apiUrl}${path}`, { method: "POST", headers: { Authorization: `Bearer ${accessToken}`, ...(payload ? { "Content-Type": "application/json" } : {}) }, ...(payload ? { body: JSON.stringify(payload) } : {}), cache: "no-store" });
+  } catch { throw new AuthError(null); }
+  if (!response.ok) throw new AuthError(response.status);
+  try { return await response.json(); } catch { throw new AuthError(500); }
+}
+
+export async function getMonitors(accessToken: string): Promise<Monitor[]> {
+  const data = await monitorRequest(accessToken, "/monitors/list");
+  if (!Array.isArray(data) || !data.every(isMonitor)) throw new AuthError(500);
+  return data;
+}
+
+export async function createMonitor(accessToken: string, url: string, interval: number): Promise<Monitor> {
+  const data = await monitorRequest(accessToken, "/monitors", { url, interval_seconds: interval });
+  if (!isMonitor(data)) throw new AuthError(500);
+  return data;
+}
 const lockName = `apptime-auth:${apiUrl}`;
 let pendingRefresh: Promise<Tokens | null> | null = null;
 

@@ -46,11 +46,12 @@ func main() {
 	if err := migrations.Apply(db); err != nil {
 		log.Fatalf("migrate database: %v", err)
 	}
-	service, err := auth.New(store.New(db), []byte(secret))
+	repo := store.New(db)
+	service, err := auth.New(repo, []byte(secret))
 	if err != nil {
 		log.Fatal(err)
 	}
-	server := &http.Server{Addr: envDefault("SERVER_ADDR", ":8080"), Handler: httpserver.NewWithStorageDirs(service, origin, envDefault("AVATAR_DIR", "uploads/avatars"), envDefault("FILE_DIR", "uploads/files")), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
+	server := &http.Server{Addr: envDefault("SERVER_ADDR", ":8080"), Handler: httpserver.NewWithStorageDirs(service, origin, envDefault("AVATAR_DIR", "uploads/avatars"), envDefault("FILE_DIR", "uploads/files"), repo), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go func() {

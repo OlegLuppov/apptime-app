@@ -10,6 +10,12 @@ import (
 //go:embed 002_avatar.sql
 var avatarSQL string
 
+//go:embed 003_monitors.sql
+var monitorsSQL string
+
+//go:embed 004_monitor_intervals.sql
+var monitorIntervalsSQL string
+
 // Apply upgrades an existing authentication schema before serving requests.
 func Apply(db *gorm.DB) error {
 	var exists bool
@@ -20,6 +26,12 @@ func Apply(db *gorm.DB) error {
 		if err := db.Exec(avatarSQL).Error; err != nil {
 			return fmt.Errorf("apply avatar migration: %w", err)
 		}
+	}
+	if err := db.Exec(monitorsSQL).Error; err != nil {
+		return fmt.Errorf("apply monitors migration: %w", err)
+	}
+	if err := db.Exec(monitorIntervalsSQL).Error; err != nil {
+		return fmt.Errorf("apply monitor intervals migration: %w", err)
 	}
 	return nil
 }

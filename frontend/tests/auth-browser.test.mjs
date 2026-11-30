@@ -10,6 +10,149 @@ const frontendUrl = process.env.TEST_FRONTEND_URL || "http://localhost:3000";
 const browserPath = process.env.BROWSER_EXECUTABLE_PATH || "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
 const origin = new URL(frontendUrl).origin;
 
+test("форма доступна при ошибке загрузки списка", async () => {
+  const browser = await chromium.launch({ executablePath: browserPath, headless: true });
+  const context = await browser.newContext();
+  const cors = { "access-control-allow-origin": origin, "access-control-allow-credentials": "true", "access-control-allow-methods": "POST", "access-control-allow-headers": "Content-Type, Authorization" };
+  try {
+    await context.route("http://localhost:8080/auth/**", async (route) => {
+      if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+      if (route.request().url().endsWith("/profile")) return route.fulfill({ status: 200, headers: cors, json: { name: "Алиса", email: "alice@example.com" } });
+      return route.fulfill({ status: 200, headers: cors, json: { access_token: "jwt", expires_in: 86400 } });
+    });
+    await context.route("http://localhost:8080/monitors**", async (route) => {
+      if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+      if (route.request().url().endsWith("/list")) return route.fulfill({ status: 500, headers: cors });
+      return route.fulfill({ status: 201, headers: cors, json: { id: 1, ...route.request().postDataJSON() } });
+    });
+    const page = await context.newPage();
+    await page.goto(frontendUrl);
+    await page.getByRole("alert").getByText("Не удалось загрузить сайты.").waitFor();
+    await page.getByRole("button", { name: /Добавить сайт/ }).click();
+    await page.getByLabel("URL сайта").fill("https://example.com");
+    await page.getByRole("button", { name: "Создать", exact: true }).click();
+    await page.getByText("https://example.com", { exact: true }).waitFor();
+    await page.getByRole("alert").getByText("Не удалось загрузить сайты.").waitFor();
+  } finally { await context.close(); await browser.close(); }
+});
+
+test("поздний ответ списка не скрывает созданную точку", async () => {
+  const browser = await chromium.launch({ executablePath: browserPath, headless: true });
+  const context = await browser.newContext();
+  const cors = { "access-control-allow-origin": origin, "access-control-allow-credentials": "true", "access-control-allow-methods": "POST", "access-control-allow-headers": "Content-Type, Authorization" };
+  let releaseList;
+  const listGate = new Promise((resolve) => { releaseList = resolve; });
+  try {
+    await context.route("http://localhost:8080/auth/**", async (route) => {
+      if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+      if (route.request().url().endsWith("/profile")) return route.fulfill({ status: 200, headers: cors, json: { name: "Алиса", email: "alice@example.com" } });
+      return route.fulfill({ status: 200, headers: cors, json: { access_token: "jwt", expires_in: 86400 } });
+    });
+    await context.route("http://localhost:8080/monitors**", async (route) => {
+      if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+      if (route.request().url().endsWith("/list")) {
+        await listGate;
+        return route.fulfill({ status: 200, headers: cors, json: [{ id: 2, url: "https://old.example", interval_seconds: 60 }] });
+      }
+      return route.fulfill({ status: 201, headers: cors, json: { id: 1, ...route.request().postDataJSON() } });
+    });
+    const page = await context.newPage();
+    await page.goto(frontendUrl);
+    await page.getByText("Загружаем сайты…").waitFor();
+    await page.getByRole("button", { name: /Добавить сайт/ }).click();
+    await page.getByLabel("URL сайта").fill("https://new.example");
+    await page.getByRole("button", { name: "Создать", exact: true }).click();
+    await page.getByText("https://new.example", { exact: true }).waitFor();
+    releaseList();
+    await page.getByText("https://old.example", { exact: true }).waitFor();
+    assert.equal(await page.getByText("https://new.example", { exact: true }).count(), 1);
+  } finally { releaseList(); await context.close(); await browser.close(); }
+});
+
+test("создание точки и сохранение после обновления страницы", async () => {
+  const browser = await chromium.launch({ executablePath: browserPath, headless: true });
+  const context = await browser.newContext();
+  const cors = { "access-control-allow-origin": origin, "access-control-allow-credentials": "true", "access-control-allow-methods": "POST", "access-control-allow-headers": "Content-Type, Authorization" };
+  let monitors = [];
+  let failCreate = true;
+  try {
+    await context.route("http://localhost:8080/auth/**", async (route) => {
+      if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+      if (route.request().url().endsWith("/profile")) return route.fulfill({ status: 200, headers: cors, json: { name: "Алиса", email: "alice@example.com" } });
+      return route.fulfill({ status: 200, headers: cors, json: { access_token: "jwt", expires_in: 86400 } });
+    });
+    await context.route("http://localhost:8080/monitors**", async (route) => {
+      const request = route.request();
+      if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+      assert.equal(request.headers().authorization, "Bearer jwt");
+      if (request.url().endsWith("/list")) return route.fulfill({ status: 200, headers: cors, json: monitors });
+      if (failCreate) return route.fulfill({ status: 500, headers: cors });
+      const body = request.postDataJSON();
+      assert.deepEqual(body, { url: "https://example.com", interval_seconds: 5 });
+      const item = { id: 1, ...body };
+      monitors = [item];
+      return route.fulfill({ status: 201, headers: cors, json: item });
+    });
+    const page = await context.newPage();
+    await page.goto(frontendUrl);
+    await page.getByText("Пока нет добавленных сайтов.").waitFor();
+    assert.equal(await page.getByText("Не удалось загрузить сайты.").count(), 0);
+    await page.getByRole("button", { name: /Добавить сайт/ }).click();
+    await page.getByRole("button", { name: "Создать", exact: true }).click();
+    await page.getByRole("alert").getByText(/Введите корректный URL/).waitFor();
+    await page.getByLabel("URL сайта").fill("https://example.com");
+    await page.getByLabel("Частота опроса").fill("5");
+    await page.getByLabel("Единица времени").selectOption("1");
+    await page.getByRole("button", { name: "Создать", exact: true }).click();
+    await page.getByRole("alert").getByText("Что-то пошло не так. Попробуйте ещё раз.").waitFor();
+    failCreate = false;
+    await page.getByRole("button", { name: "Создать", exact: true }).click();
+    await page.getByText("https://example.com", { exact: true }).waitFor();
+    await page.getByText("Интервал: 5 секунд", { exact: true }).waitFor();
+    if (process.env.TEST_MONITOR_SCREENSHOT) await page.screenshot({ path: process.env.TEST_MONITOR_SCREENSHOT, fullPage: true });
+    await page.reload();
+    await page.getByText("https://example.com", { exact: true }).waitFor();
+  } finally { await context.close(); await browser.close(); }
+});
+
+test("произвольный интервал в секундах, минутах и часах", async () => {
+  const browser = await chromium.launch({ executablePath: browserPath, headless: true });
+  const context = await browser.newContext();
+  const cors = { "access-control-allow-origin": origin, "access-control-allow-credentials": "true", "access-control-allow-methods": "POST", "access-control-allow-headers": "Content-Type, Authorization" };
+  const monitors = [];
+  try {
+    await context.route("http://localhost:8080/auth/**", async (route) => {
+      if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+      if (route.request().url().endsWith("/profile")) return route.fulfill({ status: 200, headers: cors, json: { name: "Алиса", email: "alice@example.com" } });
+      return route.fulfill({ status: 200, headers: cors, json: { access_token: "jwt", expires_in: 86400 } });
+    });
+    await context.route("http://localhost:8080/monitors**", async (route) => {
+      if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+      if (route.request().url().endsWith("/list")) return route.fulfill({ status: 200, headers: cors, json: monitors });
+      const item = { id: monitors.length + 1, ...route.request().postDataJSON() };
+      monitors.push(item);
+      return route.fulfill({ status: 201, headers: cors, json: item });
+    });
+    const page = await context.newPage();
+    await page.goto(frontendUrl);
+    await page.getByText("Пока нет добавленных сайтов.").waitFor();
+    for (const [value, unit, seconds, label] of [["7", "1", 7, "7 секунд"], ["10", "60", 600, "10 минут"], ["2", "3600", 7200, "2 часа"]]) {
+      await page.getByRole("button", { name: /Добавить сайт/ }).click();
+      await page.getByLabel("URL сайта").fill(`https://example${seconds}.com`);
+      await page.getByLabel("Частота опроса").fill("0");
+      await page.getByRole("button", { name: "Создать", exact: true }).click();
+      await page.getByRole("alert").getByText(/Введите целый интервал/).waitFor();
+      await page.getByLabel("Частота опроса").fill(value);
+      await page.getByLabel("Единица времени").selectOption(unit);
+      await page.getByRole("button", { name: "Создать", exact: true }).click();
+      await page.getByText(`Интервал: ${label}`, { exact: true }).waitFor();
+      assert.equal(monitors.at(-1).interval_seconds, seconds);
+    }
+    await page.reload();
+    await page.getByText("Интервал: 2 часа", { exact: true }).waitFor();
+  } finally { await context.close(); await browser.close(); }
+});
+
 test("формы и восстановление сессии в двух вкладках", async () => {
   const browser = await chromium.launch({ executablePath: browserPath, headless: true });
   const context = await browser.newContext();

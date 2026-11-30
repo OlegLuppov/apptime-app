@@ -30,6 +30,24 @@ type RefreshSession struct {
 	CreatedAt time.Time
 }
 
+type Monitor struct {
+	ID              int64     `gorm:"primaryKey" json:"id"`
+	UserID          int64     `json:"-"`
+	URL             string    `json:"url"`
+	IntervalSeconds int       `json:"interval_seconds"`
+	CreatedAt       time.Time `json:"created_at"`
+}
+
+func (s *Store) CreateMonitor(ctx context.Context, monitor *Monitor) error {
+	return s.db.WithContext(ctx).Create(monitor).Error
+}
+
+func (s *Store) ListMonitors(ctx context.Context, userID int64) ([]Monitor, error) {
+	monitors := []Monitor{}
+	err := s.db.WithContext(ctx).Where("user_id = ?", userID).Order("id DESC").Find(&monitors).Error
+	return monitors, err
+}
+
 type Store struct{ db *gorm.DB }
 
 func New(db *gorm.DB) *Store { return &Store{db: db} }

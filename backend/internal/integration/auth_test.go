@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -77,21 +78,36 @@ func TestAuthWithPostgres(t *testing.T) {
 	if err := db.Exec(`INSERT INTO users (email, name, password_hash) VALUES ('existing@example.com', 'Existing', 'hash')`).Error; err != nil {
 		t.Fatal(err)
 	}
+	legacyMigration, err := os.ReadFile(filepath.Join("..", "..", "migrations", "003_monitors.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec(string(legacyMigration)).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec(`INSERT INTO monitors (user_id, url, interval_seconds) SELECT id, 'https://legacy.example', 60 FROM users WHERE email = 'existing@example.com'`).Error; err != nil {
+		t.Fatal(err)
+	}
 	if err := migrations.Apply(db); err != nil {
 		t.Fatalf("upgrade existing database: %v", err)
 	}
 	if err := migrations.Apply(db); err != nil {
 		t.Fatalf("repeat migration: %v", err)
 	}
+	var legacyCount int64
+	if err := db.Raw(`SELECT count(*) FROM monitors WHERE url = 'https://legacy.example' AND interval_seconds = 60`).Scan(&legacyCount).Error; err != nil || legacyCount != 1 {
+		t.Fatalf("legacy monitor: %d %v", legacyCount, err)
+	}
 	var existing store.User
 	if err := db.Where("email = ?", "existing@example.com").First(&existing).Error; err != nil || existing.Name != "Existing" || existing.AvatarURL != "" {
 		t.Fatalf("existing user after migration: %+v %v", existing, err)
 	}
-	service, err := auth.New(store.New(db), []byte("01234567890123456789012345678901"))
+	repo := store.New(db)
+	service, err := auth.New(repo, []byte("01234567890123456789012345678901"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := httpserver.NewWithAvatarDir(service, "http://localhost:3000", t.TempDir())
+	handler := httpserver.NewWithStorageDirs(service, "http://localhost:3000", t.TempDir(), t.TempDir(), repo)
 	request := func(path string, body []byte, cookie *http.Cookie) *httptest.ResponseRecorder {
 		req := httptest.NewRequest("POST", path, bytes.NewReader(body))
 		req.Header.Set("Origin", "http://localhost:3000")
@@ -128,6 +144,34 @@ func TestAuthWithPostgres(t *testing.T) {
 		result := httptest.NewRecorder()
 		handler.ServeHTTP(result, req)
 		return result
+	}
+	empty := profileRequest("/monitors/list", "")
+	if empty.Code != http.StatusOK || strings.TrimSpace(empty.Body.String()) != "[]" {
+		t.Fatalf("empty monitors: %d %s", empty.Code, empty.Body.String())
+	}
+	created := profileRequest("/monitors", `{"url":"https://example.com/path","interval_seconds":420}`)
+	var monitor store.Monitor
+	if err := json.Unmarshal(created.Body.Bytes(), &monitor); created.Code != http.StatusCreated || err != nil || monitor.ID == 0 || monitor.URL != "https://example.com/path" || monitor.IntervalSeconds != 420 {
+		t.Fatalf("create monitor: %d %+v %v", created.Code, monitor, err)
+	}
+	listed := profileRequest("/monitors/list", "")
+	var monitors []store.Monitor
+	if err := json.Unmarshal(listed.Body.Bytes(), &monitors); listed.Code != http.StatusOK || err != nil || len(monitors) != 1 || monitors[0].ID != monitor.ID {
+		t.Fatalf("list monitors: %d %+v %v", listed.Code, monitors, err)
+	}
+	other := request("/auth/register", []byte(`{"email":"other@example.com","name":"Other","password":"password1"}`), nil)
+	var otherTokens struct {
+		AccessToken string `json:"access_token"`
+	}
+	if err := json.Unmarshal(other.Body.Bytes(), &otherTokens); other.Code != http.StatusCreated || err != nil {
+		t.Fatalf("register other: %d %v", other.Code, err)
+	}
+	otherReq := httptest.NewRequest("POST", "/monitors/list", nil)
+	otherReq.Header.Set("Authorization", "Bearer "+otherTokens.AccessToken)
+	otherList := httptest.NewRecorder()
+	handler.ServeHTTP(otherList, otherReq)
+	if err := json.Unmarshal(otherList.Body.Bytes(), &monitors); otherList.Code != http.StatusOK || err != nil || len(monitors) != 0 {
+		t.Fatalf("other user's monitors: %d %+v %v", otherList.Code, monitors, err)
 	}
 	updated := profileRequest("/auth/profile/update", `{"name":"Алиса"}`)
 	if updated.Code != http.StatusOK {

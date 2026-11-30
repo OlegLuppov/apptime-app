@@ -11,6 +11,8 @@ services:
       - postgres_data:/var/lib/postgresql/data
       - ./backend/migrations/001_auth.sql:/docker-entrypoint-initdb.d/001_auth.sql:ro
       - ./backend/migrations/002_avatar.sql:/docker-entrypoint-initdb.d/002_avatar.sql:ro
+      - ./backend/migrations/003_monitors.sql:/docker-entrypoint-initdb.d/003_monitors.sql:ro
+      - ./backend/migrations/004_monitor_intervals.sql:/docker-entrypoint-initdb.d/004_monitor_intervals.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U apptime -d apptime"]
       interval: 5s

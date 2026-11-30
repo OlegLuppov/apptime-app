@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/auth-provider";
 import { Brand } from "@/components/brand";
-import { avatarUrl, errorMessage, getProfile, type Profile, type Tokens } from "@/lib/auth-api";
+import { avatarUrl, createMonitor, errorMessage, formatMonitorInterval, getMonitors, getProfile, type Monitor, type Profile, type Tokens } from "@/lib/auth-api";
 
 export function Dashboard({ tokens }: { tokens: Tokens }) {
   const { signOut } = useAuth();
@@ -17,6 +17,49 @@ export function Dashboard({ tokens }: { tokens: Tokens }) {
   const [leaving, setLeaving] = useState(false);
   const [logoutError, setLogoutError] = useState("");
   const profileMenu = useRef<HTMLDetailsElement>(null);
+  const [monitors, setMonitors] = useState<Monitor[] | null>(null);
+  const [monitorError, setMonitorError] = useState("");
+  const [monitorAttempt, setMonitorAttempt] = useState(0);
+  const [showForm, setShowForm] = useState(false);
+  const [url, setUrl] = useState("");
+  const [interval, setInterval] = useState("1");
+  const [intervalUnit, setIntervalUnit] = useState(60);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    void getMonitors(tokens.accessToken).then(
+      (result) => { if (active) { setMonitors((current) => [...(current || []).filter((item) => !result.some((loaded) => loaded.id === item.id)), ...result]); setMonitorError(""); } },
+      () => { if (active) setMonitorError("Не удалось загрузить сайты."); },
+    );
+    return () => { active = false; };
+  }, [tokens.accessToken, monitorAttempt]);
+
+  async function handleCreate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving) return;
+    setFormError("");
+    try {
+      const parsed = new URL(url.trim());
+      if (!["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password || url.trim().length > 2048) throw new Error();
+    } catch { setFormError("Введите корректный URL, начиная с http:// или https://."); return; }
+    const seconds = Number(interval) * intervalUnit;
+    if (!/^\d+$/.test(interval) || !Number.isSafeInteger(seconds) || seconds < 1 || seconds > 2147483647) {
+      setFormError("Введите целый интервал больше нуля (не более 2147483647 секунд).");
+      return;
+    }
+    setSaving(true);
+    try {
+      const created = await createMonitor(tokens.accessToken, url.trim(), seconds);
+      setMonitors((current) => [created, ...(current || [])]);
+      setUrl("");
+      setInterval("1");
+      setIntervalUnit(60);
+      setShowForm(false);
+    } catch (error) { setFormError(errorMessage(error, "session")); }
+    finally { setSaving(false); }
+  }
 
   useEffect(() => {
     let active = true;
@@ -67,7 +110,18 @@ export function Dashboard({ tokens }: { tokens: Tokens }) {
           {logoutError && <p className="profile-error" role="alert">{logoutError}</p>}
         </div>
       </header>
-      <main className="dashboard-main" />
+      <main className="dashboard-main">
+        <div className="monitor-heading"><div><p className="eyebrow"><span className="eyebrow-dot" /> ВАШИ САЙТЫ</p><h1>Точки мониторинга</h1><p>Добавьте сайты и выберите частоту опроса.</p></div><button className="button button-primary" type="button" onClick={() => { setShowForm(true); setFormError(""); }}>Добавить сайт <span>＋</span></button></div>
+        {showForm && <form className="monitor-form" onSubmit={handleCreate} noValidate>
+          <h2>Добавить сайт</h2>
+          <div className="field"><label htmlFor="monitor-url">URL сайта</label><input id="monitor-url" type="url" placeholder="https://example.com" value={url} onChange={(event) => setUrl(event.target.value)} disabled={saving} autoFocus /></div>
+          <div className="monitor-interval-fields"><div className="field"><label htmlFor="monitor-interval">Частота опроса</label><input id="monitor-interval" type="number" min="1" step="1" value={interval} onChange={(event) => setInterval(event.target.value)} disabled={saving} /></div><div className="field"><label htmlFor="monitor-unit">Единица времени</label><select id="monitor-unit" value={intervalUnit} onChange={(event) => setIntervalUnit(Number(event.target.value))} disabled={saving}><option value={1}>Секунды</option><option value={60}>Минуты</option><option value={3600}>Часы</option></select></div></div>
+          {formError && <p className="form-error" role="alert">{formError}</p>}
+          <div className="monitor-form-actions"><button className="button button-primary" disabled={saving} type="submit">{saving ? "Создаём…" : "Создать"}</button><button className="monitor-cancel" type="button" disabled={saving} onClick={() => setShowForm(false)}>Отмена</button></div>
+        </form>}
+        {monitorError && <p role="alert">{monitorError} <button className="inline-button" onClick={() => { setMonitorError(""); setMonitorAttempt((value) => value + 1); }}>Повторить</button></p>}
+        {monitors === null ? !monitorError && <p className="monitor-empty">Загружаем сайты…</p> : monitors.length === 0 ? !monitorError && <p className="monitor-empty">Пока нет добавленных сайтов.</p> : <ul className="monitor-list">{monitors.map((monitor) => <li key={monitor.id}><div><strong>{monitor.url}</strong><p>{formatMonitorInterval(monitor.interval_seconds)}</p></div><span>Создана</span></li>)}</ul>}
+      </main>
       <footer className="home-footer"><span>© Apptime</span></footer>
     </div>
   );
