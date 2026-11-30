@@ -406,8 +406,15 @@ test("JWT обновляется до истечения срока", async () =
   const context = await browser.newContext();
   let loggedIn = false;
   let refreshes = 0;
+  let monitorAuthorization = "";
   const cors = { "access-control-allow-origin": origin, "access-control-allow-credentials": "true", "access-control-allow-methods": "POST", "access-control-allow-headers": "Content-Type, Authorization" };
   try {
+    await context.route("http://localhost:8080/monitors**", async (route) => {
+      if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+      if (new URL(route.request().url()).pathname.endsWith("/list")) return route.fulfill({ status: 200, headers: cors, json: [] });
+      monitorAuthorization = route.request().headers().authorization || "";
+      return route.fulfill({ status: 201, headers: cors, json: { id: 1, ...route.request().postDataJSON() } });
+    });
     await context.route("http://localhost:8080/auth/**", async (route) => {
       const request = route.request();
       if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
@@ -429,6 +436,11 @@ test("JWT обновляется до истечения срока", async () =
     await renewal;
     assert.equal(refreshes, 1);
     await page.getByRole("button", { name: "Меню профиля" }).waitFor();
+    await page.getByRole("button", { name: /Добавить сайт/ }).click();
+    await page.getByLabel("URL сайта").fill("https://example.com");
+    await page.getByRole("button", { name: "Создать", exact: true }).click();
+    await page.getByText("https://example.com", { exact: true }).waitFor();
+    assert.equal(monitorAuthorization, "Bearer new-jwt");
   } finally { await context.close(); await browser.close(); }
 });
 

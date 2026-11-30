@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { errorMessage, login, logout, refresh, register, type Credentials, type Registration, type Tokens } from "@/lib/auth-api";
+import { errorMessage, login, logout, refresh, register, setAccessToken, type Credentials, type Registration, type Tokens } from "@/lib/auth-api";
 
 type Session =
   | { status: "loading" }
@@ -23,34 +23,39 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session>({ status: "loading" });
   const generation = useRef(0);
 
+  const acceptTokens = useCallback((tokens: Tokens | null) => {
+    setAccessToken(tokens?.accessToken ?? null);
+    setSession(tokens ? { status: "authenticated", tokens } : { status: "anonymous" });
+  }, []);
+
   const restore = useCallback(async () => {
     const current = generation.current;
     try {
       const tokens = await refresh();
-      if (current === generation.current) setSession(tokens ? { status: "authenticated", tokens } : { status: "anonymous" });
+      if (current === generation.current) acceptTokens(tokens);
     } catch (error) {
-      if (current === generation.current) setSession({ status: "error", message: errorMessage(error, "session") });
+      if (current === generation.current) { setAccessToken(null); setSession({ status: "error", message: errorMessage(error, "session") }); }
     }
-  }, []);
+  }, [acceptTokens]);
 
   useEffect(() => {
     let active = true;
     const current = generation.current;
     void refresh().then(
-      (tokens) => { if (active && current === generation.current) setSession(tokens ? { status: "authenticated", tokens } : { status: "anonymous" }); },
-      (error) => { if (active && current === generation.current) setSession({ status: "error", message: errorMessage(error, "session") }); },
+      (tokens) => { if (active && current === generation.current) acceptTokens(tokens); },
+      (error) => { if (active && current === generation.current) { setAccessToken(null); setSession({ status: "error", message: errorMessage(error, "session") }); } },
     );
     return () => { active = false; };
-  }, []);
+  }, [acceptTokens]);
 
   useEffect(() => {
     if (typeof BroadcastChannel === "undefined") return;
     const channel = new BroadcastChannel("apptime-auth");
     channel.onmessage = (event) => {
-      if (event.data === "logout") { generation.current++; setSession({ status: "anonymous" }); }
+      if (event.data === "logout") { generation.current++; acceptTokens(null); }
     };
     return () => channel.close();
-  }, []);
+  }, [acceptTokens]);
 
   useEffect(() => {
     if (session.status !== "authenticated") return;
@@ -62,19 +67,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [session, restore]);
 
   async function signIn(credentials: Credentials) {
+    const current = generation.current;
     const tokens = await login(credentials);
-    setSession({ status: "authenticated", tokens });
+    if (current === generation.current) { generation.current++; acceptTokens(tokens); }
   }
 
   async function signUp(credentials: Registration) {
+    const current = generation.current;
     const tokens = await register(credentials);
-    setSession({ status: "authenticated", tokens });
+    if (current === generation.current) { generation.current++; acceptTokens(tokens); }
   }
 
   async function signOut() {
     await logout();
     generation.current++;
-    setSession({ status: "anonymous" });
+    acceptTokens(null);
     if (typeof BroadcastChannel !== "undefined") {
       const channel = new BroadcastChannel("apptime-auth");
       channel.postMessage("logout");

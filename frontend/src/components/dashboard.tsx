@@ -6,9 +6,9 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/auth-provider";
 import { Brand } from "@/components/brand";
-import { AuthError, avatarUrl, createMonitor, errorMessage, formatMonitorInterval, getMonitors, getProfile, mergeMonitors, monitorPageSize, validMonitorUrl, type Monitor, type Profile, type Tokens } from "@/lib/auth-api";
+import { AuthError, avatarUrl, createMonitor, errorMessage, formatMonitorInterval, getMonitors, getProfile, mergeMonitors, monitorPageSize, validMonitorUrl, type Monitor, type Profile } from "@/lib/auth-api";
 
-export function Dashboard({ tokens }: { tokens: Tokens }) {
+export function Dashboard() {
   const { signOut } = useAuth();
   const router = useRouter();
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -32,19 +32,19 @@ export function Dashboard({ tokens }: { tokens: Tokens }) {
 
   useEffect(() => {
     let active = true;
-    void getMonitors(tokens.accessToken).then(
+    void getMonitors().then(
       (result) => { if (active) { setMonitors((current) => mergeMonitors(current || [], result)); setMonitorCursor(result.length === monitorPageSize ? result[result.length - 1].id : null); setMonitorError(""); } },
       () => { if (active) setMonitorError("Не удалось загрузить сайты."); },
     );
     return () => { active = false; };
-  }, [tokens.accessToken, monitorAttempt]);
+  }, [monitorAttempt]);
 
   async function loadMore() {
     if (loadingMore || monitorCursor === null) return;
     setLoadingMore(true);
     setMoreError("");
     try {
-      const result = await getMonitors(tokens.accessToken, monitorCursor);
+      const result = await getMonitors(monitorCursor);
       setMonitors((current) => mergeMonitors(current || [], result));
       setMonitorCursor(result.length === monitorPageSize ? result[result.length - 1].id : null);
     } catch { setMoreError("Не удалось загрузить остальные сайты."); }
@@ -63,7 +63,7 @@ export function Dashboard({ tokens }: { tokens: Tokens }) {
     }
     setSaving(true);
     try {
-      const created = await createMonitor(tokens.accessToken, url.trim(), seconds);
+      const created = await createMonitor(url.trim(), seconds);
       setMonitors((current) => mergeMonitors(current || [], [created]));
       setUrl("");
       setInterval("1");
@@ -77,12 +77,12 @@ export function Dashboard({ tokens }: { tokens: Tokens }) {
 
   useEffect(() => {
     let active = true;
-    void getProfile(tokens.accessToken).then(
+    void getProfile().then(
       (result) => { if (active) { setProfile(result); setProfileError(false); } },
       () => { if (active) setProfileError(true); },
     );
     return () => { active = false; };
-  }, [tokens.accessToken, attempt]);
+  }, [attempt]);
 
   useEffect(() => {
     function closeProfileOnOutsideClick(event: MouseEvent) {

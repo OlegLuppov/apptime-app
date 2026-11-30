@@ -1,3 +1,5 @@
+import axios from "axios";
+
 export type Tokens = {
   accessToken: string;
   expiresAt: number;
@@ -41,6 +43,26 @@ export class AuthError extends Error {
 
 const apiUrl = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080").replace(/\/$/, "");
 
+// Access tokens stay in memory and are attached only to authenticated API calls.
+let accessToken: string | null = null;
+export function setAccessToken(token: string | null): void { accessToken = token; }
+
+export const sessionClient = axios.create({ baseURL: apiUrl, withCredentials: true, allowAbsoluteUrls: false });
+export const authenticatedClient = axios.create({ baseURL: apiUrl, allowAbsoluteUrls: false });
+
+authenticatedClient.interceptors.request.use((config) => {
+  if (!accessToken) throw new AuthError(401);
+  config.headers.set("Authorization", `Bearer ${accessToken}`);
+  return config;
+});
+
+for (const client of [sessionClient, authenticatedClient]) {
+  client.interceptors.response.use(undefined, (error: unknown) => {
+    if (error instanceof AuthError) return Promise.reject(error);
+    return Promise.reject(new AuthError(axios.isAxiosError(error) ? error.response?.status ?? null : null));
+  });
+}
+
 function isMonitor(value: unknown): value is Monitor {
   if (!value || typeof value !== "object") return false;
   const item = value as Record<string, unknown>;
@@ -56,23 +78,19 @@ export function formatMonitorInterval(seconds: number): string {
   return `Интервал: ${value} ${words[form]}`;
 }
 
-async function monitorRequest(accessToken: string, path: string, payload?: { url: string; interval_seconds: number }): Promise<unknown> {
-  let response: Response;
-  try {
-    response = await fetch(`${apiUrl}${path}`, { method: "POST", headers: { Authorization: `Bearer ${accessToken}`, ...(payload ? { "Content-Type": "application/json" } : {}) }, ...(payload ? { body: JSON.stringify(payload) } : {}), cache: "no-store" });
-  } catch { throw new AuthError(null); }
-  if (!response.ok) throw new AuthError(response.status);
-  try { return await response.json(); } catch { throw new AuthError(500); }
+async function monitorRequest(path: string, payload?: { url: string; interval_seconds: number }): Promise<unknown> {
+  const response = await authenticatedClient.post<unknown>(path, payload);
+  return response.data;
 }
 
-export async function getMonitors(accessToken: string, before?: number): Promise<Monitor[]> {
-  const data = await monitorRequest(accessToken, `/monitors/list${before ? `?before=${before}` : ""}`);
+export async function getMonitors(before?: number): Promise<Monitor[]> {
+  const data = await monitorRequest(`/monitors/list${before ? `?before=${before}` : ""}`);
   if (!Array.isArray(data) || !data.every(isMonitor)) throw new AuthError(500);
   return data;
 }
 
-export async function createMonitor(accessToken: string, url: string, interval: number): Promise<Monitor> {
-  const data = await monitorRequest(accessToken, "/monitors", { url, interval_seconds: interval });
+export async function createMonitor(url: string, interval: number): Promise<Monitor> {
+  const data = await monitorRequest("/monitors", { url, interval_seconds: interval });
   if (!isMonitor(data)) throw new AuthError(500);
   return data;
 }
@@ -87,25 +105,7 @@ async function withAuthLock<T>(operation: () => Promise<T>): Promise<T> {
 }
 
 async function request(path: string, body?: Credentials | Registration): Promise<Tokens> {
-  let response: Response;
-  try {
-    response = await fetch(`${apiUrl}${path}`, {
-      method: "POST",
-      credentials: "include",
-      cache: "no-store",
-      ...(body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}),
-    });
-  } catch {
-    throw new AuthError(null);
-  }
-  if (!response.ok) throw new AuthError(response.status);
-
-  let data: unknown;
-  try {
-    data = await response.json();
-  } catch {
-    throw new AuthError(500);
-  }
+  const { data } = await sessionClient.post<unknown>(path, body);
   if (
     !data || typeof data !== "object" ||
     !("access_token" in data) || typeof data.access_token !== "string" || !data.access_token ||
@@ -139,20 +139,16 @@ export function refresh(): Promise<Tokens | null> {
 
 export function logout(): Promise<void> {
   return withAuthLock(async () => {
-    let response: Response;
-    try {
-      response = await fetch(`${apiUrl}/auth/refresh/logout`, { method: "POST", credentials: "include", cache: "no-store" });
-    } catch { throw new AuthError(null); }
-    if (!response.ok) throw new AuthError(response.status);
+    await sessionClient.post("/auth/refresh/logout");
   });
 }
 
-export async function getProfile(accessToken: string): Promise<Profile> {
-  return profileRequest(accessToken, "/auth/profile");
+export async function getProfile(): Promise<Profile> {
+  return profileRequest("/auth/profile");
 }
 
-export async function updateProfile(accessToken: string, name: string): Promise<Profile> {
-  return profileRequest(accessToken, "/auth/profile/update", { name });
+export async function updateProfile(name: string): Promise<Profile> {
+  return profileRequest("/auth/profile/update", { name });
 }
 
 export function avatarUrl(path: string): string {
@@ -161,41 +157,27 @@ export function avatarUrl(path: string): string {
 
 const filePathPattern = /^\/files\/[1-9][0-9]{0,18}\/[a-f0-9]{32}$/;
 
-export async function uploadFile(accessToken: string, file: File): Promise<UploadedFile> {
+export async function uploadFile(file: File): Promise<UploadedFile> {
   const body = new FormData();
   body.append("file", file);
-  let response: Response;
-  try { response = await fetch(`${apiUrl}/files`, { method: "POST", headers: { Authorization: `Bearer ${accessToken}` }, body, cache: "no-store" }); }
-  catch { throw new AuthError(null); }
-  if (!response.ok) throw new AuthError(response.status);
-  let data: unknown;
-  try { data = await response.json(); } catch { throw new AuthError(500); }
+  const { data } = await authenticatedClient.post<unknown>("/files", body);
   if (!data || typeof data !== "object" || !("url" in data) || typeof data.url !== "string" || !filePathPattern.test(data.url) || !("name" in data) || typeof data.name !== "string" || !("size" in data) || typeof data.size !== "number" || !Number.isSafeInteger(data.size) || data.size < 0) throw new AuthError(500);
   return { url: data.url, name: data.name, size: data.size };
 }
 
-export async function downloadFile(accessToken: string, path: string): Promise<Blob> {
+export async function downloadFile(path: string): Promise<Blob> {
   if (!filePathPattern.test(path)) throw new AuthError(400);
-  let response: Response;
-  try { response = await fetch(apiUrl + path, { headers: { Authorization: `Bearer ${accessToken}` }, cache: "no-store" }); }
-  catch { throw new AuthError(null); }
-  if (!response.ok) throw new AuthError(response.status);
-  return response.blob();
+  const response = await authenticatedClient.get<Blob>(path, { responseType: "blob" });
+  return response.data;
 }
 
-export async function uploadAvatar(accessToken: string, name: string, file: File): Promise<Profile> {
-  const uploaded = await uploadFile(accessToken, file);
-  return profileRequest(accessToken, "/auth/profile/avatar/from-file", { name, file_url: uploaded.url });
+export async function uploadAvatar(name: string, file: File): Promise<Profile> {
+  const uploaded = await uploadFile(file);
+  return profileRequest("/auth/profile/avatar/from-file", { name, file_url: uploaded.url });
 }
 
-async function profileRequest(accessToken: string, path: string, payload?: { name: string; file_url?: string }): Promise<Profile> {
-  let response: Response;
-  try {
-    response = await fetch(`${apiUrl}${path}`, { method: "POST", headers: { Authorization: `Bearer ${accessToken}`, ...(payload ? { "Content-Type": "application/json" } : {}) }, ...(payload ? { body: JSON.stringify(payload) } : {}), cache: "no-store" });
-  } catch { throw new AuthError(null); }
-  if (!response.ok) throw new AuthError(response.status);
-  let data: unknown;
-  try { data = await response.json(); } catch { throw new AuthError(500); }
+async function profileRequest(path: string, payload?: { name: string; file_url?: string }): Promise<Profile> {
+  const { data } = await authenticatedClient.post<unknown>(path, payload);
   if (!data || typeof data !== "object" || !("name" in data) || typeof data.name !== "string" || !("email" in data) || typeof data.email !== "string") throw new AuthError(500);
   return { name: data.name, email: data.email, avatarUrl: "avatar_url" in data && typeof data.avatar_url === "string" ? data.avatar_url : "" };
 }
