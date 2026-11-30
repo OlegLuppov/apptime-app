@@ -35,8 +35,12 @@ func NewWithAvatarDir(service authService, origin, avatarDir string) http.Handle
 	return NewWithStorageDirs(service, origin, avatarDir, filepath.Join(avatarDir, "files"))
 }
 
-func NewWithStorageDirs(service authService, origin, avatarDir, fileDir string) http.Handler {
+func NewWithStorageDirs(service authService, origin, avatarDir, fileDir string, monitors ...monitorStore) http.Handler {
 	mux := http.NewServeMux()
+	if len(monitors) > 0 {
+		mux.HandleFunc("POST /monitors", createMonitor(service, monitors[0]))
+		mux.HandleFunc("POST /monitors/list", listMonitors(service, monitors[0]))
+	}
 	mux.HandleFunc("POST /files", uploadFile(service, fileDir))
 	mux.HandleFunc("GET /files/{owner}/{id}", downloadFile(service, fileDir))
 	mux.HandleFunc("POST /auth/profile/avatar/from-file", avatarFromFile(service, fileDir, avatarDir))

@@ -13,14 +13,17 @@ docker compose up -d
 docker compose ps
 ```
 
-Дождитесь состояния `healthy`. PostgreSQL доступен на `localhost:55432`; порт хоста можно изменить переменной `POSTGRES_PORT` при запуске Compose. При первом создании тома PostgreSQL автоматически применяет обе миграции. Если существующий том ещё не содержит таблиц авторизации, примените миграции вручную из корня проекта:
+Дождитесь состояния `healthy`. PostgreSQL доступен на `localhost:55432`; порт хоста можно изменить переменной `POSTGRES_PORT` при запуске Compose. При первом создании тома PostgreSQL автоматически применяет миграции. Если существующий том ещё не содержит таблиц авторизации, примените миграции вручную из корня проекта:
 
 ```powershell
 Get-Content -Raw backend/migrations/001_auth.sql | docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U apptime -d apptime
 Get-Content -Raw backend/migrations/002_avatar.sql | docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U apptime -d apptime
+Get-Content -Raw backend/migrations/003_monitors.sql | docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U apptime -d apptime
+Get-Content -Raw backend/migrations/004_monitor_intervals.sql | docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U apptime -d apptime
+Get-Content -Raw backend/migrations/005_monitor_request_limits.sql | docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U apptime -d apptime
 ```
 
-При создании нового тома обе миграции применяются автоматически. Backend также применяет `002_avatar.sql` при запуске, если столбца ещё нет; пользователю базы для этого нужны права владельца таблицы `users`. Если миграция не удалась, сервер не запустится и сообщит причину в журнале.
+Backend применяет миграции при запуске под блокировкой PostgreSQL и хранит их версии в `schema_migrations`; пользователю базы нужны права владельца таблиц и право создавать таблицы. При первом запуске на существующей базе идемпотентные миграции выполняются повторно. Если миграция не удалась, сервер не запустится и сообщит причину в журнале.
 
 Затем из каталога `backend`:
 
@@ -40,6 +43,8 @@ go run ./cmd/server
 Универсальные файлы хранятся в `backend/uploads/files`, который также исключён из Git. Путь можно изменить через `FILE_DIR`. Исходный файл и созданный из него аватар хранятся отдельно; неиспользуемые загрузки автоматически не удаляются.
 
 ## API
+
+`POST /monitors` с заголовком `Authorization: Bearer <access_token>` и JSON `{"url":"https://example.com","interval_seconds":60}` создаёт точку и возвращает её с кодом `201`. URL ограничен 2048 байтами, интервал — целым числом секунд от 1 до 2147483647. На пользователя допускается 100 точек и не более 10 созданий за минуту: при превышении возвращаются соответственно `409` и `429`. Оба запроса мониторинга вместе ограничены 120 запросами на пользователя в минуту; при превышении возвращается `429`. `POST /monitors/list` возвращает до 25 точек текущего пользователя по убыванию ID; для следующей страницы передайте ID последней точки как параметр `?before=...`. Проверки сайтов пока не выполняются.
 
 Все ответы с токенами содержат JSON вида `{"access_token":"...","expires_in":86400}`. JWT действует один день. Refresh-токен действует 30 дней, передаётся только через cookie `refresh_token` с атрибутами `HttpOnly`, `Secure`, `SameSite=None` и путём `/auth/refresh`. При каждом обновлении выдаётся новый refresh-токен, а старый становится недействительным.
 

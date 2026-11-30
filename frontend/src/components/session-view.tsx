@@ -7,7 +7,7 @@ import { Dashboard } from "@/components/dashboard";
 
 export function SessionView() {
   const { session, retry } = useAuth();
-  if (session.status === "authenticated") return <Dashboard tokens={session.tokens} />;
+  if (session.status === "authenticated") return <Dashboard />;
   return (
     <div className="home-shell">
       <header className="home-header"><Brand /><span className="header-note">ВАШЕ ПРОСТРАНСТВО</span></header>

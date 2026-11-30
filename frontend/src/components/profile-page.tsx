@@ -5,9 +5,9 @@ import Image from "next/image";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { Brand } from "@/components/brand";
-import { avatarUrl, errorMessage, getProfile, updateProfile, uploadAvatar, type Profile, type Tokens } from "@/lib/auth-api";
+import { avatarUrl, errorMessage, getProfile, updateProfile, uploadAvatar, type Profile } from "@/lib/auth-api";
 
-function ProfileForm({ tokens }: { tokens: Tokens }) {
+function ProfileForm() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [name, setName] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -21,13 +21,9 @@ function ProfileForm({ tokens }: { tokens: Tokens }) {
   const [nameError, setNameError] = useState("");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
-  const accessToken = useRef(tokens.accessToken);
-
-  useEffect(() => { accessToken.current = tokens.accessToken; }, [tokens.accessToken]);
-
   useEffect(() => {
     let active = true;
-    void getProfile(accessToken.current).then(
+    void getProfile().then(
       (result) => { if (active) { setProfile(result); setName(result.name); setLoadError(""); } },
       (error) => { if (active) setLoadError(errorMessage(error, "session")); },
     );
@@ -47,7 +43,7 @@ function ProfileForm({ tokens }: { tokens: Tokens }) {
     setNameError("");
     setSaving(true);
     try {
-      const updated = file ? await uploadAvatar(tokens.accessToken, trimmed, file) : await updateProfile(tokens.accessToken, trimmed);
+      const updated = file ? await uploadAvatar(trimmed, file) : await updateProfile(trimmed);
       if (previewRef.current) URL.revokeObjectURL(previewRef.current);
       previewRef.current = "";
       setPreview("");
@@ -106,7 +102,7 @@ export function ProfilePage() {
           <div className="form-kicker">ВАШ АККАУНТ <span aria-hidden="true">✳</span></div>
           <h1>Ваш профиль<span className="accent">.</span></h1>
           <p className="form-intro">Здесь можно изменить имя и аватар.</p>
-          {session.status === "authenticated" ? <ProfileForm tokens={session.tokens} /> : session.status === "loading" ? <p className="session-message" role="status">Проверяем вашу сессию…</p> : session.status === "error" ? <p className="form-error" role="alert">{session.message} <button className="inline-button" type="button" onClick={retry}>Повторить</button></p> : <p className="session-message">Чтобы посмотреть профиль, <Link className="profile-sign-in" href="/login">войдите в аккаунт</Link>.</p>}
+          {session.status === "authenticated" ? <ProfileForm /> : session.status === "loading" ? <p className="session-message" role="status">Проверяем вашу сессию…</p> : session.status === "error" ? <p className="form-error" role="alert">{session.message} <button className="inline-button" type="button" onClick={retry}>Повторить</button></p> : <p className="session-message">Чтобы посмотреть профиль, <Link className="profile-sign-in" href="/login">войдите в аккаунт</Link>.</p>}
         </div>
       </main>
       <footer className="home-footer"><span>© Apptime</span></footer>

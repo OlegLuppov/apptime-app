@@ -12,6 +12,13 @@ import (
 
 var ErrDuplicateEmail = errors.New("email already registered")
 var ErrNotFound = errors.New("not found")
+var ErrMonitorQuota = errors.New("monitor quota reached")
+var ErrMonitorRate = errors.New("monitor creation rate exceeded")
+
+const MonitorQuota = 100
+const MonitorPageSize = 25
+const MonitorRatePerMinute = 10
+const MonitorRequestsPerMinute = 120
 
 type User struct {
 	ID           int64 `gorm:"primaryKey"`
@@ -28,6 +35,65 @@ type RefreshSession struct {
 	TokenHash string
 	ExpiresAt time.Time
 	CreatedAt time.Time
+}
+
+type Monitor struct {
+	ID              int64     `gorm:"primaryKey" json:"id"`
+	UserID          int64     `json:"-"`
+	URL             string    `json:"url"`
+	IntervalSeconds int       `json:"interval_seconds"`
+	CreatedAt       time.Time `json:"created_at"`
+}
+
+// AllowMonitorRequest atomically limits all monitor requests across server instances.
+func (s *Store) AllowMonitorRequest(ctx context.Context, userID int64) (bool, error) {
+	var allowedID int64
+	result := s.db.WithContext(ctx).Raw(`
+		INSERT INTO monitor_request_limits (user_id, window_start, request_count)
+		VALUES (?, clock_timestamp(), 1)
+		ON CONFLICT (user_id) DO UPDATE SET
+			window_start = CASE WHEN monitor_request_limits.window_start <= clock_timestamp() - interval '1 minute' THEN clock_timestamp() ELSE monitor_request_limits.window_start END,
+			request_count = CASE WHEN monitor_request_limits.window_start <= clock_timestamp() - interval '1 minute' THEN 1 ELSE monitor_request_limits.request_count + 1 END
+		WHERE monitor_request_limits.window_start <= clock_timestamp() - interval '1 minute' OR monitor_request_limits.request_count < ?
+		RETURNING user_id`, userID, MonitorRequestsPerMinute).Scan(&allowedID)
+	return result.RowsAffected > 0, result.Error
+}
+
+func (s *Store) CreateMonitor(ctx context.Context, monitor *Monitor) error {
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Lock the owner before counting so concurrent requests cannot exceed either limit.
+		var owner User
+		if err := tx.Select("id").Clauses(clause.Locking{Strength: "UPDATE"}).First(&owner, monitor.UserID).Error; err != nil {
+			return err
+		}
+		var count int64
+		if err := tx.Model(&Monitor{}).Where("user_id = ?", monitor.UserID).Count(&count).Error; err != nil {
+			return err
+		}
+		if count >= MonitorQuota {
+			return ErrMonitorQuota
+		}
+		if err := tx.Model(&Monitor{}).Where("user_id = ? AND created_at > clock_timestamp() - interval '1 minute'", monitor.UserID).Count(&count).Error; err != nil {
+			return err
+		}
+		if count >= MonitorRatePerMinute {
+			return ErrMonitorRate
+		}
+		if err := tx.Raw(`SELECT clock_timestamp()`).Scan(&monitor.CreatedAt).Error; err != nil {
+			return err
+		}
+		return tx.Create(monitor).Error
+	})
+}
+
+func (s *Store) ListMonitors(ctx context.Context, userID, before int64) ([]Monitor, error) {
+	monitors := []Monitor{}
+	query := s.db.WithContext(ctx).Where("user_id = ?", userID)
+	if before > 0 {
+		query = query.Where("id < ?", before)
+	}
+	err := query.Order("id DESC").Limit(MonitorPageSize).Find(&monitors).Error
+	return monitors, err
 }
 
 type Store struct{ db *gorm.DB }

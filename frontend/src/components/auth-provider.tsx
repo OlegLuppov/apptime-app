@@ -1,133 +1,115 @@
-'use client'
+"use client";
 
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
-import {
- errorMessage,
- login,
- logout,
- refresh,
- register,
- type Credentials,
- type Registration,
- type Tokens,
-} from '@/lib/auth-api'
-// ЭТОТ КОММЕНТ ДЛЯ ПРОВЕРКИ РЕШЕНИЯ КОНФЛИКТА
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { errorMessage, login, logout, refresh, register, SessionChangedError, setAccessToken, type Credentials, type Registration, type Tokens } from "@/lib/auth-api";
+
 type Session =
- | { status: 'loading' }
- | { status: 'anonymous' }
- | { status: 'authenticated'; tokens: Tokens }
- | { status: 'error'; message: string }
+  | { status: "loading" }
+  | { status: "anonymous" }
+  | { status: "authenticated"; tokens: Tokens }
+  | { status: "error"; message: string };
 
 type AuthContextValue = {
- session: Session
- signIn: (credentials: Credentials) => Promise<void>
- signUp: (credentials: Registration) => Promise<void>
- signOut: () => Promise<void>
- retry: () => void
-}
+  session: Session;
+  signIn: (credentials: Credentials) => Promise<void>;
+  signUp: (credentials: Registration) => Promise<void>;
+  signOut: () => Promise<void>;
+  retry: () => void;
+};
 
-const AuthContext = createContext<AuthContextValue | null>(null)
+const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
- const [session, setSession] = useState<Session>({ status: 'loading' })
- const generation = useRef(0)
+  const [session, setSession] = useState<Session>({ status: "loading" });
+  const generation = useRef(0);
 
- const restore = useCallback(async () => {
-  const current = generation.current
-  try {
-   const tokens = await refresh()
-   if (current === generation.current)
-    setSession(tokens ? { status: 'authenticated', tokens } : { status: 'anonymous' })
-  } catch (error) {
-   if (current === generation.current)
-    setSession({ status: 'error', message: errorMessage(error, 'session') })
+  const acceptTokens = useCallback((tokens: Tokens | null) => {
+    setAccessToken(tokens?.accessToken ?? null);
+    setSession(tokens ? { status: "authenticated", tokens } : { status: "anonymous" });
+  }, []);
+
+  const restore = useCallback(async () => {
+    const current = generation.current;
+    try {
+      const tokens = await refresh();
+      if (current === generation.current) acceptTokens(tokens);
+    } catch (error) {
+      if (current === generation.current) { setAccessToken(null); setSession({ status: "error", message: errorMessage(error, "session") }); }
+    }
+  }, [acceptTokens]);
+
+  useEffect(() => {
+    let active = true;
+    const current = generation.current;
+    void refresh().then(
+      (tokens) => { if (active && current === generation.current) acceptTokens(tokens); },
+      (error) => { if (active && current === generation.current) { setAccessToken(null); setSession({ status: "error", message: errorMessage(error, "session") }); } },
+    );
+    return () => { active = false; };
+  }, [acceptTokens]);
+
+  useEffect(() => {
+    if (typeof BroadcastChannel === "undefined") return;
+    const channel = new BroadcastChannel("apptime-auth");
+    channel.onmessage = (event) => {
+      if (event.data === "logout") { generation.current++; acceptTokens(null); }
+    };
+    return () => channel.close();
+  }, [acceptTokens]);
+
+  useEffect(() => {
+    if (session.status !== "authenticated") return;
+    const refreshAt = session.tokens.expiresAt - 60_000;
+    const timer = window.setTimeout(() => { void restore(); }, Math.max(0, refreshAt - Date.now()));
+    const onFocus = () => { if (Date.now() >= refreshAt) void restore(); };
+    window.addEventListener("focus", onFocus);
+    return () => { window.clearTimeout(timer); window.removeEventListener("focus", onFocus); };
+  }, [session, restore]);
+
+  async function authenticate(operation: () => Promise<Tokens>) {
+    const current = generation.current;
+    let tokens = await operation();
+    if (current !== generation.current) {
+      // A different tab changed the session while the request was in flight.
+      // The response may already have installed a new refresh cookie.
+      const reconciliation = generation.current;
+      const restored = await refresh();
+      if (reconciliation !== generation.current || !restored) throw new SessionChangedError();
+      tokens = restored;
+    }
+    generation.current++;
+    acceptTokens(tokens);
   }
- }, [])
 
- useEffect(() => {
-  let active = true
-  const current = generation.current
-  void refresh().then(
-   (tokens) => {
-    if (active && current === generation.current)
-     setSession(tokens ? { status: 'authenticated', tokens } : { status: 'anonymous' })
-   },
-   (error) => {
-    if (active && current === generation.current)
-     setSession({ status: 'error', message: errorMessage(error, 'session') })
-   }
-  )
-  return () => {
-   active = false
+  async function signIn(credentials: Credentials) {
+    await authenticate(() => login(credentials));
   }
- }, [])
 
- useEffect(() => {
-  if (typeof BroadcastChannel === 'undefined') return
-  const channel = new BroadcastChannel('apptime-auth')
-  channel.onmessage = (event) => {
-   if (event.data === 'logout') {
-    generation.current++
-    setSession({ status: 'anonymous' })
-   }
+  async function signUp(credentials: Registration) {
+    await authenticate(() => register(credentials));
   }
-  return () => channel.close()
- }, [])
 
- useEffect(() => {
-  if (session.status !== 'authenticated') return
-  const refreshAt = session.tokens.expiresAt - 60_000
-  const timer = window.setTimeout(
-   () => {
-    void restore()
-   },
-   Math.max(0, refreshAt - Date.now())
-  )
-  const onFocus = () => {
-   if (Date.now() >= refreshAt) void restore()
+  async function signOut() {
+    await logout();
+    generation.current++;
+    acceptTokens(null);
+    if (typeof BroadcastChannel !== "undefined") {
+      const channel = new BroadcastChannel("apptime-auth");
+      channel.postMessage("logout");
+      channel.close();
+    }
   }
-  window.addEventListener('focus', onFocus)
-  return () => {
-   window.clearTimeout(timer)
-   window.removeEventListener('focus', onFocus)
+
+  function retry() {
+    setSession({ status: "loading" });
+    void restore();
   }
- }, [session, restore])
 
- async function signIn(credentials: Credentials) {
-  const tokens = await login(credentials)
-  setSession({ status: 'authenticated', tokens })
- }
-
- async function signUp(credentials: Registration) {
-  const tokens = await register(credentials)
-  setSession({ status: 'authenticated', tokens })
- }
-
- async function signOut() {
-  await logout()
-  generation.current++
-  setSession({ status: 'anonymous' })
-  if (typeof BroadcastChannel !== 'undefined') {
-   const channel = new BroadcastChannel('apptime-auth')
-   channel.postMessage('logout')
-   channel.close()
-  }
- }
-
- function retry() {
-  setSession({ status: 'loading' })
-  void restore()
- }
-
- return (
-  <AuthContext.Provider value={{ session, signIn, signUp, signOut, retry }}>
-   {children}
-  </AuthContext.Provider>
- )
+  return <AuthContext.Provider value={{ session, signIn, signUp, signOut, retry }}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth(): AuthContextValue {
- const value = useContext(AuthContext)
- if (!value) throw new Error('useAuth must be used within AuthProvider')
- return value
+  const value = useContext(AuthContext);
+  if (!value) throw new Error("useAuth must be used within AuthProvider");
+  return value;
 }
