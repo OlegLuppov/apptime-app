@@ -22,4 +22,4 @@
 
 ## Комментарии в коде
 
-Используйте правила из файла: comments-in-code.md
+Используйте правила из файла: docs/rules/comments-in-code.md
