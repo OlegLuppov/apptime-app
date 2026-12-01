@@ -59,6 +59,7 @@ func (s *Store) AllowMonitorRequest(ctx context.Context, userID int64) (bool, er
 	return result.RowsAffected > 0, result.Error
 }
 
+// CreateMonitor enforces the owner's quota and creation rate in a transaction.
 func (s *Store) CreateMonitor(ctx context.Context, monitor *Monitor) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// Lock the owner before counting so concurrent requests cannot exceed either limit.
@@ -86,6 +87,7 @@ func (s *Store) CreateMonitor(ctx context.Context, monitor *Monitor) error {
 	})
 }
 
+// ListMonitors returns a page in descending ID order; a positive before excludes that ID.
 func (s *Store) ListMonitors(ctx context.Context, userID, before int64) ([]Monitor, error) {
 	monitors := []Monitor{}
 	query := s.db.WithContext(ctx).Where("user_id = ?", userID)
@@ -98,8 +100,10 @@ func (s *Store) ListMonitors(ctx context.Context, userID, before int64) ([]Monit
 
 type Store struct{ db *gorm.DB }
 
+// New creates a store backed by the given database.
 func New(db *gorm.DB) *Store { return &Store{db: db} }
 
+// Register atomically persists a user and their initial refresh session.
 func (s *Store) Register(ctx context.Context, user *User, session *RefreshSession) error {
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(user).Error; err != nil {
@@ -115,6 +119,7 @@ func (s *Store) Register(ctx context.Context, user *User, session *RefreshSessio
 	return err
 }
 
+// FindUserByEmail returns ErrNotFound when no account has the given email.
 func (s *Store) FindUserByEmail(ctx context.Context, email string) (User, error) {
 	var user User
 	err := s.db.WithContext(ctx).Where("email = ?", email).First(&user).Error
@@ -124,6 +129,7 @@ func (s *Store) FindUserByEmail(ctx context.Context, email string) (User, error)
 	return user, err
 }
 
+// FindUserByID returns ErrNotFound when the account does not exist.
 func (s *Store) FindUserByID(ctx context.Context, id int64) (User, error) {
 	var user User
 	err := s.db.WithContext(ctx).First(&user, id).Error
@@ -133,6 +139,7 @@ func (s *Store) FindUserByID(ctx context.Context, id int64) (User, error) {
 	return user, err
 }
 
+// UpdateUserName returns the updated user or ErrNotFound.
 func (s *Store) UpdateUserName(ctx context.Context, id int64, name string) (User, error) {
 	var user User
 	result := s.db.WithContext(ctx).Model(&user).Clauses(clause.Returning{}).Where("id = ?", id).Update("name", name)
@@ -145,6 +152,7 @@ func (s *Store) UpdateUserName(ctx context.Context, id int64, name string) (User
 	return user, nil
 }
 
+// UpdateUserProfile saves the name and avatar URL, returning the updated user.
 func (s *Store) UpdateUserProfile(ctx context.Context, id int64, name, avatarURL string) (User, error) {
 	var user User
 	result := s.db.WithContext(ctx).Model(&user).Clauses(clause.Returning{}).Where("id = ?", id).Updates(map[string]any{"name": name, "avatar_url": avatarURL})
@@ -157,14 +165,17 @@ func (s *Store) UpdateUserProfile(ctx context.Context, id int64, name, avatarURL
 	return user, nil
 }
 
+// DeleteSession revokes the session identified by its token hash.
 func (s *Store) DeleteSession(ctx context.Context, hash string) error {
 	return s.db.WithContext(ctx).Where("token_hash = ?", hash).Delete(&RefreshSession{}).Error
 }
 
+// CreateSession persists a refresh session.
 func (s *Store) CreateSession(ctx context.Context, session *RefreshSession) error {
 	return s.db.WithContext(ctx).Create(session).Error
 }
 
+// RotateSession atomically replaces an unexpired session and returns its user ID.
 func (s *Store) RotateSession(ctx context.Context, oldHash string, now time.Time, newSession *RefreshSession) (int64, error) {
 	var userID int64
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {

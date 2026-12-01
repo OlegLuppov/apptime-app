@@ -92,6 +92,7 @@ function ProfileForm() {
   );
 }
 
+/** Displays the authenticated profile and controls for updating it. */
 export function ProfilePage() {
   const { session, retry } = useAuth();
   return (

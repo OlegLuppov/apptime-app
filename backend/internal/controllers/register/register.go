@@ -12,6 +12,7 @@ type Service interface {
 	Register(context.Context, string, string, string) (auth.Tokens, error)
 }
 
+// New returns a handler that registers an account from a JSON request.
 func New(service Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var request struct {

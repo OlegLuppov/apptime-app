@@ -12,6 +12,7 @@ import (
 	"apptime/backend/internal/store"
 )
 
+// Decode accepts one size-limited JSON value and writes an error response on failure.
 func Decode(w http.ResponseWriter, r *http.Request, value any) bool {
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || mediaType != "application/json" {
@@ -32,6 +33,7 @@ func Decode(w http.ResponseWriter, r *http.Request, value any) bool {
 	return true
 }
 
+// Tokens writes an authentication error or an access token and refresh cookie.
 func Tokens(w http.ResponseWriter, tokens auth.Tokens, err error, success int) {
 	if err != nil {
 		switch {
@@ -52,6 +54,7 @@ func Tokens(w http.ResponseWriter, tokens auth.Tokens, err error, success int) {
 	writeJSON(w, success, map[string]any{"access_token": tokens.Access, "expires_in": int(auth.AccessTTL.Seconds())})
 }
 
+// Error writes a JSON error message with the given HTTP status.
 func Error(w http.ResponseWriter, status int, message string) {
 	writeJSON(w, status, map[string]string{"error": message})
 }

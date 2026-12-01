@@ -47,6 +47,7 @@ type Tokens struct {
 	Refresh string
 }
 
+// New creates an authentication service; the JWT secret must contain at least 32 bytes.
 func New(repo Repository, secret []byte) (*Service, error) {
 	if len(secret) < 32 {
 		return nil, errors.New("JWT secret must contain at least 32 bytes")
@@ -76,6 +77,7 @@ func validName(name string) bool {
 	return name != "" && utf8.ValidString(name) && utf8.RuneCountInString(name) <= 100
 }
 
+// Register validates account data and creates a user with an initial session.
 func (s *Service) Register(ctx context.Context, email, name, password string) (Tokens, error) {
 	email, err := normalizeEmail(email)
 	name = strings.TrimSpace(name)
@@ -98,6 +100,7 @@ func (s *Service) Register(ctx context.Context, email, name, password string) (T
 	return Tokens{Access: access, Refresh: refresh}, err
 }
 
+// Login authenticates credentials and issues access and refresh tokens.
 func (s *Service) Login(ctx context.Context, email, password string) (Tokens, error) {
 	email, err := normalizeEmail(email)
 	if err != nil || !validPassword(password) {
@@ -105,6 +108,7 @@ func (s *Service) Login(ctx context.Context, email, password string) (Tokens, er
 	}
 	user, err := s.repo.FindUserByEmail(ctx, email)
 	if errors.Is(err, store.ErrNotFound) {
+		// Keep password-check work comparable when the email is not registered.
 		_ = bcrypt.CompareHashAndPassword(s.dummyHash, []byte(password))
 		return Tokens{}, ErrUnauthorized
 	}
@@ -126,6 +130,7 @@ func (s *Service) Login(ctx context.Context, email, password string) (Tokens, er
 	return Tokens{Access: access, Refresh: refresh}, err
 }
 
+// Refresh consumes a valid refresh token and issues a replacement token pair.
 func (s *Service) Refresh(ctx context.Context, refresh string) (Tokens, error) {
 	decoded, err := base64.RawURLEncoding.DecodeString(refresh)
 	if err != nil || len(decoded) != 32 {
@@ -188,6 +193,7 @@ type Profile struct {
 	AvatarURL string `json:"avatar_url"`
 }
 
+// Profile returns the account associated with a valid access token.
 func (s *Service) Profile(ctx context.Context, token string) (Profile, error) {
 	id, err := s.VerifyAccess(token)
 	if err != nil {
@@ -203,6 +209,7 @@ func (s *Service) Profile(ctx context.Context, token string) (Profile, error) {
 	return Profile{Name: user.Name, Email: user.Email, AvatarURL: user.AvatarURL}, nil
 }
 
+// UpdateProfile changes the authenticated user's name and returns the profile.
 func (s *Service) UpdateProfile(ctx context.Context, token, name string) (Profile, error) {
 	id, err := s.VerifyAccess(token)
 	if err != nil {
@@ -222,6 +229,7 @@ func (s *Service) UpdateProfile(ctx context.Context, token, name string) (Profil
 	return Profile{Name: user.Name, Email: user.Email, AvatarURL: user.AvatarURL}, nil
 }
 
+// UpdateProfileAvatar changes the authenticated user's name and avatar URL.
 func (s *Service) UpdateProfileAvatar(ctx context.Context, token, name, avatarURL string) (Profile, error) {
 	id, err := s.VerifyAccess(token)
 	if err != nil {
@@ -241,6 +249,7 @@ func (s *Service) UpdateProfileAvatar(ctx context.Context, token, name, avatarUR
 	return Profile{Name: user.Name, Email: user.Email, AvatarURL: user.AvatarURL}, nil
 }
 
+// Logout revokes the refresh session; an empty token requires no action.
 func (s *Service) Logout(ctx context.Context, token string) error {
 	if token == "" {
 		return nil

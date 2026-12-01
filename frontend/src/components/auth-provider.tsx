@@ -19,6 +19,7 @@ type AuthContextValue = {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+/** Restores and shares the session, coordinating session changes between tabs. */
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session>({ status: "loading" });
   const generation = useRef(0);
@@ -108,6 +109,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   return <AuthContext.Provider value={{ session, signIn, signUp, signOut, retry }}>{children}</AuthContext.Provider>;
 }
 
+/** Returns the current authentication context; requires an AuthProvider ancestor. */
 export function useAuth(): AuthContextValue {
   const value = useContext(AuthContext);
   if (!value) throw new Error("useAuth must be used within AuthProvider");

@@ -12,6 +12,7 @@ type Service interface {
 	Login(context.Context, string, string) (auth.Tokens, error)
 }
 
+// New returns a handler that authenticates credentials from a JSON request.
 func New(service Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var request struct {

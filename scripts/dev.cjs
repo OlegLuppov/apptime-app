@@ -74,10 +74,10 @@ function stopChild(child) {
   if (windows) {
     const result = spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
     if (result.error || result.status !== 0) {
-      try { child.kill(); } catch { /* Процесс уже завершился. */ }
+      try { child.kill(); } catch { /* Cleanup is best effort; the process may have already exited. */ }
     }
   } else {
-    try { process.kill(-child.pid, "SIGTERM"); } catch { /* Процесс уже завершился. */ }
+    try { process.kill(-child.pid, "SIGTERM"); } catch { /* Cleanup is best effort; the process may have already exited. */ }
   }
 }
 

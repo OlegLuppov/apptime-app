@@ -8,6 +8,7 @@ import { useAuth } from "@/components/auth-provider";
 import { Brand } from "@/components/brand";
 import { AuthError, avatarUrl, createMonitor, errorMessage, formatMonitorInterval, getMonitors, getProfile, mergeMonitors, monitorPageSize, validMonitorUrl, type Monitor, type Profile } from "@/lib/auth-api";
 
+/** Displays the authenticated user's monitors and account navigation. */
 export function Dashboard() {
   const { signOut } = useAuth();
   const router = useRouter();

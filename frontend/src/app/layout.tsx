@@ -7,6 +7,7 @@ export const metadata: Metadata = {
   description: "Войдите или создайте аккаунт Apptime.",
 };
 
+/** Wraps every route in the shared authentication provider. */
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="ru">

@@ -27,14 +27,17 @@ type authService interface {
 	Logout(context.Context, string) error
 }
 
+// New creates an API handler using the default storage directories.
 func New(service authService, origin string) http.Handler {
 	return NewWithStorageDirs(service, origin, "uploads/avatars", "uploads/files")
 }
 
+// NewWithAvatarDir creates an API handler with file storage beneath the avatar directory.
 func NewWithAvatarDir(service authService, origin, avatarDir string) http.Handler {
 	return NewWithStorageDirs(service, origin, avatarDir, filepath.Join(avatarDir, "files"))
 }
 
+// NewWithStorageDirs creates an API handler; monitor routes require a monitor store.
 func NewWithStorageDirs(service authService, origin, avatarDir, fileDir string, monitors ...monitorStore) http.Handler {
 	mux := http.NewServeMux()
 	if len(monitors) > 0 {

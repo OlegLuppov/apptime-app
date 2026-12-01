@@ -16,12 +16,14 @@ export type UploadedFile = { url: string; name: string; size: number };
 export type Monitor = { id: number; url: string; interval_seconds: number };
 export const monitorPageSize = 25;
 
+/** Combines monitor pages by ID, preferring later groups and ordering newest first. */
 export function mergeMonitors(...groups: Monitor[][]): Monitor[] {
   const byId = new Map<number, Monitor>();
   for (const group of groups) for (const item of group) byId.set(item.id, item);
   return [...byId.values()].sort((a, b) => b.id - a.id);
 }
 
+/** Checks the API URL scheme, credentials, and byte-length restrictions. */
 export function validMonitorUrl(value: string): boolean {
   const trimmed = value.trim();
   if (!/^https?:\/\//.test(trimmed) || new TextEncoder().encode(trimmed).length > 2048) return false;
@@ -45,8 +47,9 @@ export class SessionChangedError extends Error {}
 
 const apiUrl = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080").replace(/\/$/, "");
 
-// Access tokens stay in memory and are attached only to authenticated API calls.
+// Avoid persisting access tokens so they are discarded when the tab is closed.
 let accessToken: string | null = null;
+/** Sets the in-memory bearer token used for authenticated API requests. */
 export function setAccessToken(token: string | null): void { accessToken = token; }
 
 export const sessionClient = axios.create({ baseURL: apiUrl, withCredentials: true, allowAbsoluteUrls: false });
@@ -71,10 +74,12 @@ function isMonitor(value: unknown): value is Monitor {
   return Number.isSafeInteger(item.id) && (item.id as number) > 0 && typeof item.url === "string" && Number.isSafeInteger(item.interval_seconds) && (item.interval_seconds as number) > 0 && (item.interval_seconds as number) <= 2147483647;
 }
 
+/** Formats an interval using whole hours, minutes, or seconds in Russian. */
 export function formatMonitorInterval(seconds: number): string {
   const unit = seconds % 3600 === 0 ? 3600 : seconds % 60 === 0 ? 60 : 1;
   const value = seconds / unit;
   const words = unit === 3600 ? ["час", "часа", "часов"] : unit === 60 ? ["минута", "минуты", "минут"] : ["секунда", "секунды", "секунд"];
+  // Russian numbers ending in 11-14 use the plural form regardless of the last digit.
   const lastTwo = value % 100;
   const form = lastTwo >= 11 && lastTwo <= 14 ? 2 : value % 10 === 1 ? 0 : value % 10 >= 2 && value % 10 <= 4 ? 1 : 2;
   return `Интервал: ${value} ${words[form]}`;
@@ -85,12 +90,14 @@ async function monitorRequest(path: string, payload?: { url: string; interval_se
   return response.data;
 }
 
+/** Fetches a page of monitors before the supplied ID, if provided. */
 export async function getMonitors(before?: number): Promise<Monitor[]> {
   const data = await monitorRequest(`/monitors/list${before ? `?before=${before}` : ""}`);
   if (!Array.isArray(data) || !data.every(isMonitor)) throw new AuthError(500);
   return data;
 }
 
+/** Creates a monitor with an interval in seconds. */
 export async function createMonitor(url: string, interval: number): Promise<Monitor> {
   const data = await monitorRequest("/monitors", { url, interval_seconds: interval });
   if (!isMonitor(data)) throw new AuthError(500);
@@ -99,6 +106,7 @@ export async function createMonitor(url: string, interval: number): Promise<Moni
 const lockName = `apptime-auth:${apiUrl}`;
 let pendingRefresh: Promise<Tokens | null> | null = null;
 
+// Refresh tokens rotate on use, so supported browsers serialize session changes across tabs.
 async function withAuthLock<T>(operation: () => Promise<T>): Promise<T> {
   if (typeof navigator !== "undefined" && navigator.locks) {
     return navigator.locks.request(lockName, operation);
@@ -117,14 +125,17 @@ async function request(path: string, body?: Credentials | Registration): Promise
   return { accessToken: data.access_token, expiresAt: Date.now() + data.expires_in * 1000 };
 }
 
+/** Registers an account and returns its access token and expiry. */
 export function register(credentials: Registration): Promise<Tokens> {
   return withAuthLock(() => request("/auth/register", credentials));
 }
 
+/** Authenticates an account and returns its access token and expiry. */
 export function login(credentials: Credentials): Promise<Tokens> {
   return withAuthLock(() => request("/auth/login", credentials));
 }
 
+/** Shares an in-flight refresh; returns null when the refresh session is invalid. */
 export function refresh(): Promise<Tokens | null> {
   if (!pendingRefresh) {
     pendingRefresh = withAuthLock(async () => {
@@ -139,26 +150,31 @@ export function refresh(): Promise<Tokens | null> {
   return pendingRefresh;
 }
 
+/** Revokes the refresh session via its cookie. */
 export function logout(): Promise<void> {
   return withAuthLock(async () => {
     await sessionClient.post("/auth/refresh/logout");
   });
 }
 
+/** Fetches the profile for the current access token. */
 export async function getProfile(): Promise<Profile> {
   return profileRequest("/auth/profile");
 }
 
+/** Updates the profile name and returns the saved profile. */
 export async function updateProfile(name: string): Promise<Profile> {
   return profileRequest("/auth/profile/update", { name });
 }
 
+/** Resolves a valid avatar path against the API origin, or returns an empty string. */
 export function avatarUrl(path: string): string {
   return /^\/avatars\/[a-f0-9]{32}\.(png|jpg)$/.test(path) ? apiUrl + path : "";
 }
 
 const filePathPattern = /^\/files\/[1-9][0-9]{0,18}\/[a-f0-9]{32}$/;
 
+/** Uploads a file and returns its validated server metadata. */
 export async function uploadFile(file: File): Promise<UploadedFile> {
   const body = new FormData();
   body.append("file", file);
@@ -167,12 +183,14 @@ export async function uploadFile(file: File): Promise<UploadedFile> {
   return { url: data.url, name: data.name, size: data.size };
 }
 
+/** Downloads an owned file from a valid server path. */
 export async function downloadFile(path: string): Promise<Blob> {
   if (!filePathPattern.test(path)) throw new AuthError(400);
   const response = await authenticatedClient.get<Blob>(path, { responseType: "blob" });
   return response.data;
 }
 
+/** Uploads a file and applies it as the profile avatar with the given name. */
 export async function uploadAvatar(name: string, file: File): Promise<Profile> {
   const uploaded = await uploadFile(file);
   return profileRequest("/auth/profile/avatar/from-file", { name, file_url: uploaded.url });
@@ -184,6 +202,7 @@ async function profileRequest(path: string, payload?: { name: string; file_url?:
   return { name: data.name, email: data.email, avatarUrl: "avatar_url" in data && typeof data.avatar_url === "string" ? data.avatar_url : "" };
 }
 
+/** Maps API and session errors to a message suitable for the current screen. */
 export function errorMessage(error: unknown, mode: "login" | "register" | "session"): string {
   if (error instanceof SessionChangedError) return "Сессия изменилась в другой вкладке. Попробуйте ещё раз.";
   if (error instanceof AuthError) {
@@ -196,6 +215,7 @@ export function errorMessage(error: unknown, mode: "login" | "register" | "sessi
   return "Что-то пошло не так. Попробуйте ещё раз.";
 }
 
+/** Returns field errors for credentials before login or registration. */
 export function validateCredentials(mode: "login" | "register", values: Registration): Partial<Record<keyof Registration, string>> {
   const errors: Partial<Record<keyof Registration, string>> = {};
   if (!values.email.trim() || !/^[^\s@]+@[^\s@]+$/.test(values.email.trim()) || new TextEncoder().encode(values.email.trim()).length > 254) errors.email = "Введите корректный email.";

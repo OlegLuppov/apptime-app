@@ -5,6 +5,7 @@ import { useAuth } from "@/components/auth-provider";
 import { Brand } from "@/components/brand";
 import { Dashboard } from "@/components/dashboard";
 
+/** Shows the dashboard or the appropriate session restoration and sign-in state. */
 export function SessionView() {
   const { session, retry } = useAuth();
   if (session.status === "authenticated") return <Dashboard />;

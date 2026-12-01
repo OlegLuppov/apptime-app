@@ -7,6 +7,7 @@ import { useAuth } from "@/components/auth-provider";
 import { Brand } from "@/components/brand";
 import { errorMessage, validateCredentials, type Registration } from "@/lib/auth-api";
 
+/** Renders the login or registration form for the requested mode. */
 export function AuthForm({ mode }: { mode: "login" | "register" }) {
   const isRegister = mode === "register";
   const { session, signIn, signUp, retry } = useAuth();

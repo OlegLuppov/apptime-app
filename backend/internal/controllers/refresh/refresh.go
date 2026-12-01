@@ -13,6 +13,7 @@ type Service interface {
 	Refresh(context.Context, string) (auth.Tokens, error)
 }
 
+// New returns a handler that rotates the refresh cookie for the allowed origin.
 func New(service Service, origin string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Origin") != origin {
