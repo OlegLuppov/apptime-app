@@ -54,6 +54,16 @@ func fileUser(w http.ResponseWriter, r *http.Request, service authService) (int6
 	return id, token, true
 }
 
+// @Summary Upload a file
+// @Description Upload one file up to 25 MiB.
+// @Tags files
+// @Accept multipart/form-data
+// @Produce json
+// @Security BearerAuth
+// @Param file formData file true "File"
+// @Success 201 {object} uploadedFile
+// @Failure 400,401,403,413,500 {object} httpresponse.ErrorResponse
+// @Router /files [post]
 func uploadFile(service authService, dir string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		owner, _, ok := fileUser(w, r, service)
@@ -150,6 +160,17 @@ func ownedFilePath(dir, fileURL string, owner int64) (string, bool) {
 	return filepath.Join(dir, parts[2], parts[3]), true
 }
 
+// @Summary Download an owned file
+// @Tags files
+// @Produce application/octet-stream,json,plain
+// @Security BearerAuth
+// @Param owner path int true "Owner ID"
+// @Param id path string true "File ID"
+// @Success 200 {file} file
+// @Header 200 {string} Content-Disposition "Attachment filename"
+// @Failure 401,403,500 {object} httpresponse.ErrorResponse
+// @Failure 404 {string} string "Not found"
+// @Router /files/{owner}/{id} [get]
 func downloadFile(service authService, dir string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		owner, _, ok := fileUser(w, r, service)

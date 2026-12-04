@@ -52,7 +52,25 @@ func NewWithStorageDirs(service authService, origin, avatarDir, fileDir string, 
 	mux.HandleFunc("POST /auth/register", register.New(service))
 	mux.HandleFunc("POST /auth/login", login.New(service))
 	mux.HandleFunc("POST /auth/refresh", refresh.New(service, origin))
-	mux.HandleFunc("POST /auth/profile", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /auth/profile", profile(service))
+	mux.HandleFunc("POST /auth/profile/update", updateProfile(service))
+	mux.HandleFunc("POST /auth/refresh/logout", logout(service, origin))
+	return cors(mux, origin)
+}
+
+type profileUpdateRequest struct {
+	Name string `json:"name" binding:"required"`
+}
+
+// @Summary Get the current profile
+// @Tags profile
+// @Produce json
+// @Security BearerAuth
+// @Success 200 {object} auth.Profile
+// @Failure 401,403,500 {object} httpresponse.ErrorResponse
+// @Router /auth/profile [post]
+func profile(service authService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if !ok {
 			httpresponse.Error(w, http.StatusUnauthorized, "unauthorized")
@@ -71,16 +89,26 @@ func NewWithStorageDirs(service authService, origin, avatarDir, fileDir string, 
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		_ = json.NewEncoder(w).Encode(profile)
-	})
-	mux.HandleFunc("POST /auth/profile/update", func(w http.ResponseWriter, r *http.Request) {
+	}
+}
+
+// @Summary Update the profile name
+// @Tags profile
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param request body profileUpdateRequest true "Name (up to 100 characters)"
+// @Success 200 {object} auth.Profile
+// @Failure 400,401,403,415,500 {object} httpresponse.ErrorResponse
+// @Router /auth/profile/update [post]
+func updateProfile(service authService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if !ok {
 			httpresponse.Error(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}
-		var request struct {
-			Name string `json:"name"`
-		}
+		var request profileUpdateRequest
 		if !httpresponse.Decode(w, r, &request) {
 			return
 		}
@@ -98,8 +126,21 @@ func NewWithStorageDirs(service authService, origin, avatarDir, fileDir string, 
 			w.Header().Set("Cache-Control", "no-store")
 			_ = json.NewEncoder(w).Encode(profile)
 		}
-	})
-	mux.HandleFunc("POST /auth/refresh/logout", func(w http.ResponseWriter, r *http.Request) {
+	}
+}
+
+// @Summary Log out the refresh session
+// @Description Revokes the refresh session when a cookie is present and clears the cookie.
+// @Tags auth
+// @Produce json
+// @Param Origin header string true "Configured frontend origin"
+// @Param Cookie header string false "refresh_token cookie"
+// @Success 204
+// @Header 204 {string} Set-Cookie "Cleared refresh token cookie"
+// @Failure 403,500 {object} httpresponse.ErrorResponse
+// @Router /auth/refresh/logout [post]
+func logout(service authService, origin string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Origin") != origin {
 			httpresponse.Error(w, http.StatusForbidden, "origin not allowed")
 			return
@@ -116,8 +157,7 @@ func NewWithStorageDirs(service authService, origin, avatarDir, fileDir string, 
 		http.SetCookie(w, &http.Cookie{Name: "refresh_token", Path: "/auth/refresh", MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteNoneMode})
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(http.StatusNoContent)
-	})
-	return cors(mux, origin)
+	}
 }
 
 func cors(next http.Handler, allowedOrigin string) http.Handler {

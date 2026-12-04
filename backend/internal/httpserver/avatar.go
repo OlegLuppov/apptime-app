@@ -25,6 +25,17 @@ const maxAvatarSize = 5 << 20
 
 var avatarFilename = regexp.MustCompile(`^[a-f0-9]{32}\.(png|jpg)$`)
 
+// @Summary Upload a profile avatar
+// @Description PNG or JPEG up to 5 MiB and 4096 by 4096 pixels.
+// @Tags profile
+// @Accept multipart/form-data
+// @Produce json
+// @Security BearerAuth
+// @Param name formData string true "Profile name"
+// @Param avatar formData file true "Avatar image"
+// @Success 200 {object} auth.Profile
+// @Failure 400,401,403,413,500 {object} httpresponse.ErrorResponse
+// @Router /auth/profile/avatar [post]
 func uploadAvatar(service authService, dir string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -75,16 +86,28 @@ func uploadAvatar(service authService, dir string) http.HandlerFunc {
 	}
 }
 
+type avatarFromFileRequest struct {
+	Name    string `json:"name" binding:"required"`
+	FileURL string `json:"file_url" binding:"required"`
+}
+
+// @Summary Set an avatar from an uploaded file
+// @Description The file must belong to the user and contain a PNG or JPEG up to 5 MiB and 4096 by 4096 pixels.
+// @Tags profile
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param request body avatarFromFileRequest true "Profile name and file URL"
+// @Success 200 {object} auth.Profile
+// @Failure 400,401,403,413,415,500 {object} httpresponse.ErrorResponse
+// @Router /auth/profile/avatar/from-file [post]
 func avatarFromFile(service authService, fileDir, avatarDir string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		owner, token, ok := fileUser(w, r, service)
 		if !ok {
 			return
 		}
-		var request struct {
-			Name    string `json:"name"`
-			FileURL string `json:"file_url"`
-		}
+		var request avatarFromFileRequest
 		if !httpresponse.Decode(w, r, &request) {
 			return
 		}
@@ -184,6 +207,14 @@ func saveAvatar(w http.ResponseWriter, r *http.Request, service authService, dir
 	_ = json.NewEncoder(w).Encode(profile)
 }
 
+// @Summary Get an avatar image
+// @Tags profile
+// @Produce image/png,image/jpeg,json,plain
+// @Param filename path string true "Avatar filename"
+// @Success 200 {file} file
+// @Failure 403 {object} httpresponse.ErrorResponse
+// @Failure 404 {string} string "Not found"
+// @Router /avatars/{filename} [get]
 func serveAvatar(dir string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		filename := r.PathValue("filename")

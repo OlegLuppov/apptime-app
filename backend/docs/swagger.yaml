@@ -1,0 +1,658 @@
+basePath: /
+definitions:
+  auth.Profile:
+    properties:
+      avatar_url:
+        type: string
+      email:
+        type: string
+      name:
+        type: string
+    type: object
+  httpresponse.ErrorResponse:
+    properties:
+      error:
+        type: string
+    type: object
+  httpresponse.TokenResponse:
+    properties:
+      access_token:
+        type: string
+      expires_in:
+        type: integer
+    type: object
+  httpserver.avatarFromFileRequest:
+    properties:
+      file_url:
+        type: string
+      name:
+        type: string
+    required:
+    - file_url
+    - name
+    type: object
+  httpserver.createMonitorRequest:
+    properties:
+      interval_seconds:
+        type: integer
+      url:
+        type: string
+    required:
+    - interval_seconds
+    - url
+    type: object
+  httpserver.profileUpdateRequest:
+    properties:
+      name:
+        type: string
+    required:
+    - name
+    type: object
+  httpserver.uploadedFile:
+    properties:
+      name:
+        type: string
+      size:
+        type: integer
+      url:
+        type: string
+    type: object
+  login.Request:
+    properties:
+      email:
+        type: string
+      password:
+        type: string
+    required:
+    - email
+    - password
+    type: object
+  register.Request:
+    properties:
+      email:
+        type: string
+      name:
+        type: string
+      password:
+        type: string
+    required:
+    - email
+    - name
+    - password
+    type: object
+  store.Monitor:
+    properties:
+      created_at:
+        type: string
+      id:
+        type: integer
+      interval_seconds:
+        type: integer
+      url:
+        type: string
+    type: object
+info:
+  contact: {}
+  description: API for authentication, profiles, files and monitors.
+  title: Apptime API
+  version: "1.0"
+paths:
+  /auth/login:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Email and password
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/login.Request'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          headers:
+            Set-Cookie:
+              description: Refresh token cookie
+              type: string
+          schema:
+            $ref: '#/definitions/httpresponse.TokenResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "415":
+          description: Unsupported Media Type
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+      summary: Log in
+      tags:
+      - auth
+  /auth/profile:
+    post:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/auth.Profile'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Get the current profile
+      tags:
+      - profile
+  /auth/profile/avatar:
+    post:
+      consumes:
+      - multipart/form-data
+      description: PNG or JPEG up to 5 MiB and 4096 by 4096 pixels.
+      parameters:
+      - description: Profile name
+        in: formData
+        name: name
+        required: true
+        type: string
+      - description: Avatar image
+        in: formData
+        name: avatar
+        required: true
+        type: file
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/auth.Profile'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Upload a profile avatar
+      tags:
+      - profile
+  /auth/profile/avatar/from-file:
+    post:
+      consumes:
+      - application/json
+      description: The file must belong to the user and contain a PNG or JPEG up to
+        5 MiB and 4096 by 4096 pixels.
+      parameters:
+      - description: Profile name and file URL
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/httpserver.avatarFromFileRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/auth.Profile'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "415":
+          description: Unsupported Media Type
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Set an avatar from an uploaded file
+      tags:
+      - profile
+  /auth/profile/update:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Name (up to 100 characters)
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/httpserver.profileUpdateRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/auth.Profile'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "415":
+          description: Unsupported Media Type
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Update the profile name
+      tags:
+      - profile
+  /auth/refresh:
+    post:
+      parameters:
+      - description: Configured frontend origin
+        in: header
+        name: Origin
+        required: true
+        type: string
+      - description: refresh_token cookie
+        in: header
+        name: Cookie
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          headers:
+            Set-Cookie:
+              description: Rotated refresh token cookie
+              type: string
+          schema:
+            $ref: '#/definitions/httpresponse.TokenResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+      summary: Rotate the refresh token
+      tags:
+      - auth
+  /auth/refresh/logout:
+    post:
+      description: Revokes the refresh session when a cookie is present and clears
+        the cookie.
+      parameters:
+      - description: Configured frontend origin
+        in: header
+        name: Origin
+        required: true
+        type: string
+      - description: refresh_token cookie
+        in: header
+        name: Cookie
+        type: string
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+          headers:
+            Set-Cookie:
+              description: Cleared refresh token cookie
+              type: string
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+      summary: Log out the refresh session
+      tags:
+      - auth
+  /auth/register:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Email, name and password
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/register.Request'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          headers:
+            Set-Cookie:
+              description: Refresh token cookie
+              type: string
+          schema:
+            $ref: '#/definitions/httpresponse.TokenResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "415":
+          description: Unsupported Media Type
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+      summary: Register an account
+      tags:
+      - auth
+  /avatars/{filename}:
+    get:
+      parameters:
+      - description: Avatar filename
+        in: path
+        name: filename
+        required: true
+        type: string
+      produces:
+      - image/png
+      - image/jpeg
+      - application/json
+      - text/plain
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: file
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "404":
+          description: Not found
+          schema:
+            type: string
+      summary: Get an avatar image
+      tags:
+      - profile
+  /files:
+    post:
+      consumes:
+      - multipart/form-data
+      description: Upload one file up to 25 MiB.
+      parameters:
+      - description: File
+        in: formData
+        name: file
+        required: true
+        type: file
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/httpserver.uploadedFile'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Upload a file
+      tags:
+      - files
+  /files/{owner}/{id}:
+    get:
+      parameters:
+      - description: Owner ID
+        in: path
+        name: owner
+        required: true
+        type: integer
+      - description: File ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/octet-stream
+      - application/json
+      - text/plain
+      responses:
+        "200":
+          description: OK
+          headers:
+            Content-Disposition:
+              description: Attachment filename
+              type: string
+          schema:
+            type: file
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "404":
+          description: Not found
+          schema:
+            type: string
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Download an owned file
+      tags:
+      - files
+  /monitors:
+    post:
+      consumes:
+      - application/json
+      description: 'HTTP(S) URL up to 2048 bytes; interval from 1 to 2147483647 seconds.
+        Limit: 100 monitors per user and 10 creations per minute.'
+      parameters:
+      - description: Monitor settings
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/httpserver.createMonitorRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/store.Monitor'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "415":
+          description: Unsupported Media Type
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          headers:
+            Retry-After:
+              description: Seconds until retry
+              type: string
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Create a monitor
+      tags:
+      - monitors
+  /monitors/list:
+    post:
+      description: Returns up to 25 monitors in descending ID order. Both monitor
+        endpoints share a limit of 120 requests per user per minute.
+      parameters:
+      - description: Return monitors with IDs below this positive cursor
+        in: query
+        name: before
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/store.Monitor'
+            type: array
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          headers:
+            Retry-After:
+              description: Seconds until retry
+              type: string
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: List monitors
+      tags:
+      - monitors
+securityDefinitions:
+  BearerAuth:
+    description: Enter Bearer followed by the access token.
+    in: header
+    name: Authorization
+    type: apiKey
+swagger: "2.0"

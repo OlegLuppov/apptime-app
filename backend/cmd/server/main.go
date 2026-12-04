@@ -20,6 +20,16 @@ import (
 	"gorm.io/gorm"
 )
 
+// @title Apptime API
+// @version 1.0
+// @description API for authentication, profiles, files and monitors.
+// @BasePath /
+// @securityDefinitions.apikey BearerAuth
+// @in header
+// @name Authorization
+// @description Enter Bearer followed by the access token.
+//go:generate go tool swag init -g main.go -d .,../../internal --output ../../docs --outputTypes json,yaml
+
 func main() {
 	dsn := os.Getenv("DATABASE_URL")
 	secret := os.Getenv("JWT_SECRET")

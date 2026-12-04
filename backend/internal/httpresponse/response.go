@@ -12,6 +12,17 @@ import (
 	"apptime/backend/internal/store"
 )
 
+// TokenResponse contains an access token and its lifetime in seconds.
+type TokenResponse struct {
+	AccessToken string `json:"access_token"`
+	ExpiresIn   int    `json:"expires_in"`
+}
+
+// ErrorResponse contains an error message.
+type ErrorResponse struct {
+	Error string `json:"error"`
+}
+
 // Decode accepts one size-limited JSON value and writes an error response on failure.
 func Decode(w http.ResponseWriter, r *http.Request, value any) bool {
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
@@ -51,12 +62,12 @@ func Tokens(w http.ResponseWriter, tokens auth.Tokens, err error, success int) {
 	}
 	http.SetCookie(w, &http.Cookie{Name: "refresh_token", Value: tokens.Refresh, Path: "/auth/refresh", MaxAge: int(auth.RefreshTTL.Seconds()), HttpOnly: true, Secure: true, SameSite: http.SameSiteNoneMode})
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, success, map[string]any{"access_token": tokens.Access, "expires_in": int(auth.AccessTTL.Seconds())})
+	writeJSON(w, success, TokenResponse{AccessToken: tokens.Access, ExpiresIn: int(auth.AccessTTL.Seconds())})
 }
 
 // Error writes a JSON error message with the given HTTP status.
 func Error(w http.ResponseWriter, status int, message string) {
-	writeJSON(w, status, map[string]string{"error": message})
+	writeJSON(w, status, ErrorResponse{Error: message})
 }
 
 func writeJSON(w http.ResponseWriter, status int, value any) {

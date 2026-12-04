@@ -102,3 +102,16 @@ go test ./... -count=1
 ```
 
 Без `TEST_DATABASE_URL` интеграционные тесты пропускаются. Каждый тест создаёт отдельную временную схему, применяет к ней миграцию и удаляет схему после проверки. У указанного пользователя должны быть права на создание схемы.
+
+## Контракт API
+
+Swaggo генерирует контракт Swagger 2.0 (OpenAPI 2.0) в [JSON](docs/swagger.json) и [YAML](docs/swagger.yaml). Аннотации находятся рядом с обработчиками. После изменения API из каталога `backend` выполните:
+
+```powershell
+go generate ./cmd/server
+npx --yes @redocly/cli@1.34.5 build-docs docs/swagger.yaml --output docs/redoc.html
+```
+
+Версия генератора закреплена в `go.mod`; при первом запуске Go скачает его зависимости. Swagger 2.0 описывает access-токен как заголовок `Authorization: Bearer <token>`, а refresh-токен — как заголовок `Cookie`.
+
+Команда Redocly требует Node.js и создаёт [HTML-документацию](docs/redoc.html) со встроенной спецификацией. Для интерактивной работы страницы требуется доступ к CDN Redocly; шрифты загружаются из Google Fonts.
