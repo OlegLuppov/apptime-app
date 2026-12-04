@@ -12,10 +12,6 @@
 
 Используйте правила из файла: docs/rules/github-flow.md
 
-## Коммиты
-
-Используйте правила из файла: docs/rules/commit.md
-
 ## Работа с pull request
 
 Используйте правила из файла: docs/rules/pr.md
