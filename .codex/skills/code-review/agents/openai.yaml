@@ -1,0 +1,4 @@
+interface:
+  display_name: "Code Review"
+  short_description: "Ревью изменений Go и Next.js с приоритетами"
+  default_prompt: "Используй $code-review, чтобы проверить изменения и перечислить проблемы по приоритету."
