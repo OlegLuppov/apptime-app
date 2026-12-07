@@ -1,0 +1,4 @@
+interface:
+  display_name: "Swaggo OpenAPI"
+  short_description: "Документация API с помощью Swaggo"
+  default_prompt: "Используй $swaggo-openapi, чтобы обновить документацию API после изменения роутов backend."
