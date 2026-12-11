@@ -33,4 +33,4 @@ npm.cmd run build
 npm.cmd run test:browser
 ```
 
-По умолчанию тесты используют установленный Chrome на Windows. Путь к Chromium-совместимому браузеру можно указать через `BROWSER_EXECUTABLE_PATH`, адрес frontend — через `TEST_FRONTEND_URL`. Тесты используют подставной API. Для дополнительной проверки с локальными backend и PostgreSQL задайте `$env:TEST_LIVE = '1'` и снова запустите `npm.cmd run test:browser`. Эта проверка создаёт и удаляет собственный временный аккаунт через Docker Compose; backend должен быть доступен на `http://localhost:8080`.
+По умолчанию тесты используют установленный Chrome на Windows. Путь к Chromium-совместимому браузеру можно указать через `BROWSER_EXECUTABLE_PATH`, адрес frontend — через `TEST_FRONTEND_URL`. Тесты используют подставной API. Для дополнительной проверки с локальными backend и PostgreSQL задайте `$env:TEST_LIVE = '1'` и снова запустите `npm.cmd run test:browser`. Эта проверка создаёт и удаляет собственный временный аккаунт через Docker Compose; backend по умолчанию должен быть доступен на `http://localhost:8080`. Если frontend настроен на другой адрес backend, укажите его и в `TEST_API_URL`.

@@ -43,6 +43,8 @@ func NewWithStorageDirs(service authService, origin, avatarDir, fileDir string, 
 	if len(monitors) > 0 {
 		mux.HandleFunc("POST /monitors", createMonitor(service, monitors[0]))
 		mux.HandleFunc("POST /monitors/list", listMonitors(service, monitors[0]))
+		mux.HandleFunc("POST /monitors/{id}/update", updateMonitor(service, monitors[0]))
+		mux.HandleFunc("POST /monitors/{id}/delete", deleteMonitor(service, monitors[0]))
 	}
 	mux.HandleFunc("POST /files", uploadFile(service, fileDir))
 	mux.HandleFunc("GET /files/{owner}/{id}", downloadFile(service, fileDir))

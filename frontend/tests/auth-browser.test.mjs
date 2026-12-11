@@ -9,6 +9,109 @@ import { chromium } from "playwright-core";
 const frontendUrl = process.env.TEST_FRONTEND_URL || "http://localhost:3000";
 const browserPath = process.env.BROWSER_EXECUTABLE_PATH || "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
 const origin = new URL(frontendUrl).origin;
+const liveApiUrl = process.env.TEST_API_URL || "http://localhost:8080";
+
+for (const action of ["edit", "delete"]) {
+  test(`поздний список не отменяет ${action === "edit" ? "редактирование" : "удаление"}`, async () => {
+    const browser = await chromium.launch({ executablePath: browserPath, headless: true });
+    const context = await browser.newContext();
+    const cors = { "access-control-allow-origin": origin, "access-control-allow-credentials": "true", "access-control-allow-methods": "POST", "access-control-allow-headers": "Content-Type, Authorization" };
+    let releaseList, releaseDelete;
+    const listGate = new Promise((resolve) => { releaseList = resolve; });
+    const deleteGate = new Promise((resolve) => { releaseDelete = resolve; });
+    let failUpdate = true;
+    let failDelete = true;
+    try {
+      await context.route("http://localhost:8080/auth/**", async (route) => {
+        if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+        if (route.request().url().endsWith("/profile")) return route.fulfill({ status: 200, headers: cors, json: { name: "Алиса", email: "alice@example.com" } });
+        return route.fulfill({ status: 200, headers: cors, json: { access_token: "jwt", expires_in: 86400 } });
+      });
+      await context.route("http://localhost:8080/monitors**", async (route) => {
+        if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+        const pathname = new URL(route.request().url()).pathname;
+        if (pathname === "/monitors/list") {
+          await listGate;
+          return route.fulfill({ status: 200, headers: cors, json: [{ id: 1, url: "https://old.example", interval_seconds: 60 }] });
+        }
+        if (pathname === "/monitors/1/delete") {
+          if (failDelete) { failDelete = false; return route.fulfill({ status: 500, headers: cors }); }
+          await deleteGate;
+          return route.fulfill({ status: 204, headers: cors });
+        }
+        if (pathname === "/monitors/1/update") {
+          if (failUpdate) { failUpdate = false; return route.fulfill({ status: 500, headers: cors }); }
+          return route.fulfill({ status: 200, headers: cors, json: { id: 1, ...route.request().postDataJSON() } });
+        }
+        return route.fulfill({ status: 201, headers: cors, json: { id: 1, ...route.request().postDataJSON() } });
+      });
+      const page = await context.newPage();
+      if (action === "delete") await page.setViewportSize({ width: 375, height: 812 });
+      await page.goto(frontendUrl);
+      await page.getByText("Загружаем сайты…").waitFor();
+      await page.getByRole("button", { name: /Добавить сайт/ }).click();
+      await page.getByLabel("URL сайта").fill("https://old.example");
+      await page.getByRole("button", { name: "Создать", exact: true }).click();
+      await page.getByText("https://old.example", { exact: true }).waitFor();
+      if (action === "edit") {
+        await page.getByRole("button", { name: "Редактировать https://old.example" }).click();
+        assert.equal(await page.getByLabel("URL сайта").inputValue(), "https://old.example");
+        assert.equal(await page.getByLabel("Частота опроса").inputValue(), "1");
+        await page.getByLabel("URL сайта").fill("https://new.example");
+        await page.getByLabel("Частота опроса").fill("7");
+        await page.getByRole("button", { name: "Сохранить", exact: true }).click();
+        await page.locator(".monitor-form").getByRole("alert").waitFor();
+        await page.getByRole("button", { name: "Сохранить", exact: true }).click();
+        await page.getByText("https://new.example", { exact: true }).waitFor();
+      } else {
+        const deleteButton = page.getByRole("button", { name: "Удалить https://old.example" });
+        await deleteButton.click();
+        const dialog = page.getByRole("dialog", { name: "Удалить сайт?" });
+        await dialog.getByText("https://old.example", { exact: false }).waitFor();
+        for (const size of [{ width: 375, height: 812 }, { width: 1280, height: 900 }, { width: 1280, height: 500 }]) {
+          await page.setViewportSize(size);
+          const bounds = await dialog.boundingBox();
+          assert.ok(bounds);
+          assert.ok(Math.abs(bounds.x + bounds.width / 2 - size.width / 2) < 2, `dialog is not horizontally centered: ${JSON.stringify(bounds)}`);
+          assert.ok(Math.abs(bounds.y + bounds.height / 2 - size.height / 2) < 2, `dialog is not vertically centered: ${JSON.stringify(bounds)}`);
+        }
+        await page.setViewportSize({ width: 375, height: 812 });
+        assert.equal(await dialog.getByRole("button", { name: "Отмена" }).evaluate((element) => element === document.activeElement), true);
+        await page.keyboard.press("Escape");
+        await dialog.waitFor({ state: "hidden" });
+        assert.equal(await deleteButton.evaluate((element) => element === document.activeElement), true);
+        await deleteButton.click();
+        await dialog.getByRole("button", { name: "Отмена" }).click();
+        await deleteButton.click();
+        const dialogBounds = await dialog.boundingBox();
+        assert.ok(dialogBounds);
+        await page.mouse.click(dialogBounds.x + 15, dialogBounds.y + 15);
+        assert.equal(await dialog.isVisible(), true);
+        await page.mouse.click(5, 5);
+        await dialog.waitFor({ state: "hidden" });
+        assert.equal(await deleteButton.evaluate((element) => element === document.activeElement), true);
+        await deleteButton.click();
+        await dialog.getByRole("button", { name: "Удалить сайт" }).click();
+        await dialog.getByRole("alert").waitFor();
+        await dialog.getByRole("button", { name: "Удалить сайт" }).click();
+        await dialog.getByRole("button", { name: "Удаляем…" }).waitFor();
+        assert.equal(await dialog.getByRole("button", { name: "Отмена" }).isDisabled(), true);
+        await page.keyboard.press("Escape");
+        assert.equal(await dialog.isVisible(), true);
+        await page.mouse.click(5, 5);
+        assert.equal(await dialog.isVisible(), true);
+        releaseDelete();
+        await page.getByText("Пока нет добавленных сайтов.").waitFor();
+      }
+      const listResponse = page.waitForResponse((response) => response.url().endsWith("/monitors/list") && response.status() === 200);
+      releaseList();
+      await listResponse;
+      await page.getByText("https://old.example", { exact: true }).waitFor({ state: "hidden" });
+      if (action === "edit") await page.getByText("https://new.example", { exact: true }).waitFor();
+      else await page.getByText("Пока нет добавленных сайтов.").waitFor();
+    } finally { releaseList(); releaseDelete(); await context.close(); await browser.close(); }
+  });
+}
 
 test("форма доступна при ошибке загрузки списка", async () => {
   const browser = await chromium.launch({ executablePath: browserPath, headless: true });
@@ -533,7 +636,7 @@ test("регистрация и вход через реальный backend", {
     await page.getByLabel("Email").fill(email);
     await page.getByLabel("Пароль", { exact: true }).fill(password);
     if (process.env.TEST_SCREENSHOT) await page.screenshot({ path: process.env.TEST_SCREENSHOT, fullPage: true });
-    const registration = page.waitForResponse((response) => response.url() === "http://localhost:8080/auth/register" && response.request().method() === "POST");
+    const registration = page.waitForResponse((response) => response.url() === `${liveApiUrl}/auth/register` && response.request().method() === "POST");
     await page.getByRole("button", { name: "Создать аккаунт", exact: true }).click();
     const response = await registration;
     created = response.status() === 201;
@@ -544,6 +647,18 @@ test("регистрация и вход через реальный backend", {
     assert.equal(cookie?.secure, true);
     assert.equal(cookie?.path, "/auth/refresh");
 
+    await page.getByRole("button", { name: /Добавить сайт/ }).click();
+    await page.getByLabel("URL сайта").fill("https://monitor-test.example");
+    await page.getByRole("button", { name: "Создать", exact: true }).click();
+    await page.getByText("https://monitor-test.example", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Удалить https://monitor-test.example" }).click();
+    const deletion = page.waitForResponse((result) => /\/monitors\/\d+\/delete$/.test(result.url()) && result.request().method() === "POST");
+    await page.getByRole("dialog", { name: "Удалить сайт?" }).getByRole("button", { name: "Удалить сайт" }).click();
+    assert.equal((await deletion).status(), 204);
+    await page.getByText("Пока нет добавленных сайтов.").waitFor();
+    await page.reload();
+    await page.getByText("Пока нет добавленных сайтов.").waitFor();
+
     await page.getByRole("button", { name: "Меню профиля" }).click();
     await page.getByRole("link", { name: /Просмотр и редактирование/ }).click();
     const png = await page.evaluate(() => {
@@ -552,8 +667,8 @@ test("регистрация и вход через реальный backend", {
       return canvas.toDataURL("image/png").split(",")[1];
     });
     await page.getByLabel("Загрузить аватар").setInputFiles({ name: "avatar.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
-    const upload = page.waitForResponse((result) => result.url() === "http://localhost:8080/files" && result.request().method() === "POST");
-    const avatarUpdate = page.waitForResponse((result) => result.url() === "http://localhost:8080/auth/profile/avatar/from-file" && result.request().method() === "POST");
+    const upload = page.waitForResponse((result) => result.url() === `${liveApiUrl}/files` && result.request().method() === "POST");
+    const avatarUpdate = page.waitForResponse((result) => result.url() === `${liveApiUrl}/auth/profile/avatar/from-file` && result.request().method() === "POST");
     await page.getByRole("button", { name: /Сохранить изменения/ }).click();
     const uploaded = await upload;
     assert.equal(uploaded.status(), 201);
@@ -571,7 +686,7 @@ test("регистрация и вход через реальный backend", {
     await page.getByLabel("Имя").waitFor();
     await page.waitForFunction(() => document.querySelector(".profile-avatar-large img")?.naturalWidth > 0);
     await page.getByLabel("Имя").fill("Обновлено");
-    const update = page.waitForResponse((result) => result.url() === "http://localhost:8080/auth/profile/update" && result.request().method() === "POST");
+    const update = page.waitForResponse((result) => result.url() === `${liveApiUrl}/auth/profile/update` && result.request().method() === "POST");
     await page.getByRole("button", { name: /Сохранить изменения/ }).click();
     assert.equal((await update).status(), 200);
     await page.getByText("Изменения сохранены.").waitFor();
@@ -579,7 +694,7 @@ test("регистрация и вход через реальный backend", {
     await page.getByLabel("Имя").waitFor();
     assert.equal(await page.getByLabel("Имя").inputValue(), "Обновлено");
     await page.getByLabel("Имя").fill("Олег Л");
-    const spaceUpdate = page.waitForResponse((result) => result.url() === "http://localhost:8080/auth/profile/update" && result.request().method() === "POST");
+    const spaceUpdate = page.waitForResponse((result) => result.url() === `${liveApiUrl}/auth/profile/update` && result.request().method() === "POST");
     await page.getByRole("button", { name: /Сохранить изменения/ }).click();
     assert.equal((await spaceUpdate).status(), 200);
     await page.getByText("Изменения сохранены.").waitFor();

@@ -6,7 +6,7 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/auth-provider";
 import { Brand } from "@/components/brand";
-import { AuthError, avatarUrl, createMonitor, errorMessage, formatMonitorInterval, getMonitors, getProfile, mergeMonitors, monitorPageSize, validMonitorUrl, type Monitor, type Profile } from "@/lib/auth-api";
+import { AuthError, avatarUrl, createMonitor, deleteMonitor, errorMessage, formatMonitorInterval, getMonitors, getProfile, mergeMonitors, monitorPageSize, updateMonitor, validMonitorUrl, type Monitor, type Profile } from "@/lib/auth-api";
 
 /** Displays the authenticated user's monitors and account navigation. */
 export function Dashboard() {
@@ -30,11 +30,30 @@ export function Dashboard() {
   const [intervalUnit, setIntervalUnit] = useState(60);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [actionError, setActionError] = useState("");
+  const deleteTrigger = useRef<HTMLButtonElement | null>(null);
+  const changes = useRef({ version: 0, items: new Map<number, { version: number; monitor: Monitor | null }>() });
+
+  function recordChange(id: number, monitor: Monitor | null) {
+    changes.current.version += 1;
+    changes.current.items.set(id, { version: changes.current.version, monitor });
+  }
+
+  function mergePage(current: Monitor[], page: Monitor[], startedAt: number): Monitor[] {
+    const reconciled = page.flatMap((item) => {
+      const change = changes.current.items.get(item.id);
+      return change && change.version > startedAt ? (change.monitor ? [change.monitor] : []) : [item];
+    });
+    return mergeMonitors(current, reconciled);
+  }
 
   useEffect(() => {
     let active = true;
+    const startedAt = changes.current.version;
     void getMonitors().then(
-      (result) => { if (active) { setMonitors((current) => mergeMonitors(current || [], result)); setMonitorCursor(result.length === monitorPageSize ? result[result.length - 1].id : null); setMonitorError(""); } },
+      (result) => { if (active) { setMonitors((current) => mergePage(current || [], result, startedAt)); setMonitorCursor(result.length === monitorPageSize ? result[result.length - 1].id : null); setMonitorError(""); } },
       () => { if (active) setMonitorError("Не удалось загрузить сайты."); },
     );
     return () => { active = false; };
@@ -44,15 +63,36 @@ export function Dashboard() {
     if (loadingMore || monitorCursor === null) return;
     setLoadingMore(true);
     setMoreError("");
+    const startedAt = changes.current.version;
     try {
       const result = await getMonitors(monitorCursor);
-      setMonitors((current) => mergeMonitors(current || [], result));
+      setMonitors((current) => mergePage(current || [], result, startedAt));
       setMonitorCursor(result.length === monitorPageSize ? result[result.length - 1].id : null);
     } catch { setMoreError("Не удалось загрузить остальные сайты."); }
     finally { setLoadingMore(false); }
   }
 
-  async function handleCreate(event: FormEvent<HTMLFormElement>) {
+  function openCreate() {
+    setEditingId(null);
+    setUrl("");
+    setInterval("1");
+    setIntervalUnit(60);
+    setFormError("");
+    setShowForm(true);
+  }
+
+  function openEdit(monitor: Monitor) {
+    const unit = monitor.interval_seconds % 3600 === 0 ? 3600 : monitor.interval_seconds % 60 === 0 ? 60 : 1;
+    setEditingId(monitor.id);
+    setUrl(monitor.url);
+    setInterval(String(monitor.interval_seconds / unit));
+    setIntervalUnit(unit);
+    setFormError("");
+    setDeletingId(null);
+    setShowForm(true);
+  }
+
+  async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving) return;
     setFormError("");
@@ -64,16 +104,32 @@ export function Dashboard() {
     }
     setSaving(true);
     try {
-      const created = await createMonitor(url.trim(), seconds);
-      setMonitors((current) => mergeMonitors(current || [], [created]));
+      const saved = editingId === null ? await createMonitor(url.trim(), seconds) : await updateMonitor(editingId, url.trim(), seconds);
+      recordChange(saved.id, saved);
+      setMonitors((current) => mergeMonitors(current || [], [saved]));
       setUrl("");
       setInterval("1");
       setIntervalUnit(60);
       setShowForm(false);
     } catch (error) {
-      setFormError(error instanceof AuthError && error.status === 409 ? "Достигнут лимит в 100 сайтов." : error instanceof AuthError && error.status === 429 ? "Слишком много сайтов за минуту. Попробуйте позже." : errorMessage(error, "session"));
+      setFormError(error instanceof AuthError && error.status === 404 ? "Сайт не найден. Обновите страницу." : error instanceof AuthError && error.status === 409 ? "Достигнут лимит в 100 сайтов." : error instanceof AuthError && error.status === 429 ? "Слишком много запросов. Попробуйте позже." : errorMessage(error, "session"));
     }
     finally { setSaving(false); }
+  }
+
+  async function handleDelete(id: number) {
+    if (saving) return;
+    setSaving(true);
+    setActionError("");
+    try {
+      await deleteMonitor(id);
+      recordChange(id, null);
+      setMonitors((current) => current?.filter((item) => item.id !== id) ?? null);
+      setDeletingId(null);
+      if (editingId === id) setShowForm(false);
+    } catch (error) {
+      setActionError(error instanceof AuthError && error.status === 404 ? "Сайт не найден. Обновите страницу." : error instanceof AuthError && error.status === 429 ? "Слишком много запросов. Попробуйте позже." : errorMessage(error, "session"));
+    } finally { setSaving(false); }
   }
 
   useEffect(() => {
@@ -108,6 +164,8 @@ export function Dashboard() {
     }
   }
 
+  const deletingMonitor = monitors?.find((monitor) => monitor.id === deletingId);
+
   return (
     <div className="dashboard-shell">
       <header className="dashboard-header">
@@ -126,20 +184,87 @@ export function Dashboard() {
         </div>
       </header>
       <main className="dashboard-main">
-        <div className="monitor-heading"><div><p className="eyebrow"><span className="eyebrow-dot" /> ВАШИ САЙТЫ</p><h1>Точки мониторинга</h1><p>Добавьте сайты и выберите частоту опроса.</p></div><button className="button button-primary" type="button" onClick={() => { setShowForm(true); setFormError(""); }}>Добавить сайт <span>＋</span></button></div>
-        {showForm && <form className="monitor-form" onSubmit={handleCreate} noValidate>
-          <h2>Добавить сайт</h2>
+        <div className="monitor-heading"><div><p className="eyebrow"><span className="eyebrow-dot" /> ВАШИ САЙТЫ</p><h1>Точки мониторинга</h1><p>Добавьте сайты и выберите частоту опроса.</p></div><button className="button button-primary" type="button" disabled={saving} onClick={openCreate}>Добавить сайт <span>＋</span></button></div>
+        {showForm && <form className="monitor-form" onSubmit={handleSave} noValidate>
+          <h2>{editingId === null ? "Добавить сайт" : "Редактировать сайт"}</h2>
           <div className="field"><label htmlFor="monitor-url">URL сайта</label><input id="monitor-url" type="url" placeholder="https://example.com" value={url} onChange={(event) => setUrl(event.target.value)} disabled={saving} autoFocus /></div>
           <div className="monitor-interval-fields"><div className="field"><label htmlFor="monitor-interval">Частота опроса</label><input id="monitor-interval" type="number" min="1" step="1" value={interval} onChange={(event) => setInterval(event.target.value)} disabled={saving} /></div><div className="field"><label htmlFor="monitor-unit">Единица времени</label><select id="monitor-unit" value={intervalUnit} onChange={(event) => setIntervalUnit(Number(event.target.value))} disabled={saving}><option value={1}>Секунды</option><option value={60}>Минуты</option><option value={3600}>Часы</option></select></div></div>
           {formError && <p className="form-error" role="alert">{formError}</p>}
-          <div className="monitor-form-actions"><button className="button button-primary" disabled={saving} type="submit">{saving ? "Создаём…" : "Создать"}</button><button className="monitor-cancel" type="button" disabled={saving} onClick={() => setShowForm(false)}>Отмена</button></div>
+          <div className="monitor-form-actions"><button className="button button-primary" disabled={saving} type="submit">{saving ? "Сохраняем…" : editingId === null ? "Создать" : "Сохранить"}</button><button className="monitor-cancel" type="button" disabled={saving} onClick={() => setShowForm(false)}>Отмена</button></div>
         </form>}
         {monitorError && <p role="alert">{monitorError} <button className="inline-button" onClick={() => { setMonitorError(""); setMonitorAttempt((value) => value + 1); }}>Повторить</button></p>}
-        {monitors === null ? !monitorError && <p className="monitor-empty">Загружаем сайты…</p> : monitors.length === 0 ? !monitorError && <p className="monitor-empty">Пока нет добавленных сайтов.</p> : <ul className="monitor-list">{monitors.map((monitor) => <li key={monitor.id}><div><strong>{monitor.url}</strong><p>{formatMonitorInterval(monitor.interval_seconds)}</p></div><span>Создана</span></li>)}</ul>}
+        {monitors === null ? !monitorError && <p className="monitor-empty">Загружаем сайты…</p> : monitors.length === 0 ? !monitorError && <p className="monitor-empty">Пока нет добавленных сайтов.</p> : <ul className="monitor-list">{monitors.map((monitor) => <li key={monitor.id}>
+          <div><strong>{monitor.url}</strong><p>{formatMonitorInterval(monitor.interval_seconds)}</p></div>
+          <div className="monitor-actions">
+            <button className="monitor-action monitor-action-edit" type="button" disabled={saving} aria-label={`Редактировать ${monitor.url}`} onClick={() => openEdit(monitor)}>
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m15 5 4 4M4 20l4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11L4 20Z" /></svg>
+              Редактировать
+            </button>
+            <button className="monitor-action monitor-action-delete" type="button" disabled={saving} aria-label={`Удалить ${monitor.url}`} onClick={(event) => { deleteTrigger.current = event.currentTarget; setDeletingId(monitor.id); setActionError(""); }}>
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
+              Удалить
+            </button>
+          </div>
+        </li>)}</ul>}
+        {deletingMonitor && <DeleteMonitorDialog
+          monitor={deletingMonitor}
+          saving={saving}
+          error={actionError}
+          onCancel={() => { setDeletingId(null); setActionError(""); deleteTrigger.current?.focus(); }}
+          onConfirm={() => void handleDelete(deletingMonitor.id)}
+        />}
         {moreError && <p role="alert">{moreError}</p>}
         {monitorCursor !== null && <button className="inline-button" type="button" disabled={loadingMore} onClick={() => void loadMore()}>{loadingMore ? "Загружаем…" : "Показать ещё"}</button>}
       </main>
       <footer className="home-footer"><span>© Apptime</span></footer>
     </div>
+  );
+}
+
+function DeleteMonitorDialog({ monitor, saving, error, onCancel, onConfirm }: {
+  monitor: Monitor;
+  saving: boolean;
+  error: string;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const element = dialog.current;
+    element?.showModal();
+    return () => element?.close();
+  }, []);
+
+  function dismiss() {
+    if (saving) return;
+    dialog.current?.close();
+    onCancel();
+  }
+
+  return (
+    <dialog
+      className="monitor-dialog"
+      ref={dialog}
+      aria-labelledby="delete-monitor-title"
+      aria-describedby="delete-monitor-description"
+      onCancel={(event) => { event.preventDefault(); dismiss(); }}
+      onClick={(event) => {
+        if (event.target !== event.currentTarget) return;
+        const bounds = event.currentTarget.getBoundingClientRect();
+        if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) dismiss();
+      }}
+    >
+      <div className="monitor-dialog-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
+      </div>
+      <h2 id="delete-monitor-title">Удалить сайт?</h2>
+      <p id="delete-monitor-description">Точка мониторинга <strong>{monitor.url}</strong> будет удалена навсегда. Это действие нельзя отменить.</p>
+      {error && <p className="form-error" role="alert">{error}</p>}
+      <div className="monitor-dialog-actions">
+        <button className="monitor-dialog-cancel" type="button" disabled={saving} onClick={dismiss} autoFocus>Отмена</button>
+        <button className="monitor-dialog-confirm" type="button" disabled={saving} onClick={onConfirm}>{saving ? "Удаляем…" : "Удалить сайт"}</button>
+      </div>
+    </dialog>
   );
 }
