@@ -243,7 +243,18 @@ function DeleteMonitorDialog({ monitor, saving, error, onCancel, onConfirm }: {
   }
 
   return (
-    <dialog className="monitor-dialog" ref={dialog} aria-labelledby="delete-monitor-title" aria-describedby="delete-monitor-description" onCancel={(event) => { event.preventDefault(); dismiss(); }}>
+    <dialog
+      className="monitor-dialog"
+      ref={dialog}
+      aria-labelledby="delete-monitor-title"
+      aria-describedby="delete-monitor-description"
+      onCancel={(event) => { event.preventDefault(); dismiss(); }}
+      onClick={(event) => {
+        if (event.target !== event.currentTarget) return;
+        const bounds = event.currentTarget.getBoundingClientRect();
+        if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) dismiss();
+      }}
+    >
       <div className="monitor-dialog-icon" aria-hidden="true">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
       </div>
