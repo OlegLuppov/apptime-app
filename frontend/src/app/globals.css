@@ -74,7 +74,7 @@ button { cursor: pointer; }
 .monitor-action-delete { color: #a2473d; background: #fff4f1; border-color: #f0d8d2; }
 .monitor-action-delete:hover:not(:disabled) { background: #fce5df; box-shadow: 0 3px 8px #a2473d17; }
 .monitor-action:disabled { opacity: .55; cursor: default; }
-.monitor-dialog { position: fixed; inset: 0; margin: auto; width: min(460px, calc(100% - 32px)); max-height: calc(100% - 32px); padding: 30px; border: 1px solid #e7e9e1; border-radius: 16px; background: #fffefa; color: var(--ink); box-shadow: 0 24px 70px #17251c33; }
+.monitor-dialog { position: fixed; inset: auto; top: 50%; left: 50%; transform: translate(-50%, -50%); margin: 0; width: min(460px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 30px; border: 1px solid #e7e9e1; border-radius: 16px; background: #fffefa; color: var(--ink); box-shadow: 0 24px 70px #17251c33; }
 .monitor-dialog::backdrop { background: #17251c80; }
 .monitor-dialog-icon { display: flex; align-items: center; justify-content: center; width: 46px; height: 46px; border-radius: 12px; background: #fff0ec; color: #b64e40; margin-bottom: 20px; }
 .monitor-dialog-icon svg { width: 22px; height: 22px; }

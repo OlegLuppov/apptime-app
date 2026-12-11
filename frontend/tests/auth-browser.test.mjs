@@ -67,6 +67,14 @@ for (const action of ["edit", "delete"]) {
         await deleteButton.click();
         const dialog = page.getByRole("dialog", { name: "Удалить сайт?" });
         await dialog.getByText("https://old.example", { exact: false }).waitFor();
+        for (const size of [{ width: 375, height: 812 }, { width: 1280, height: 900 }, { width: 1280, height: 500 }]) {
+          await page.setViewportSize(size);
+          const bounds = await dialog.boundingBox();
+          assert.ok(bounds);
+          assert.ok(Math.abs(bounds.x + bounds.width / 2 - size.width / 2) < 2, `dialog is not horizontally centered: ${JSON.stringify(bounds)}`);
+          assert.ok(Math.abs(bounds.y + bounds.height / 2 - size.height / 2) < 2, `dialog is not vertically centered: ${JSON.stringify(bounds)}`);
+        }
+        await page.setViewportSize({ width: 375, height: 812 });
         assert.equal(await dialog.getByRole("button", { name: "Отмена" }).evaluate((element) => element === document.activeElement), true);
         await page.keyboard.press("Escape");
         await dialog.waitFor({ state: "hidden" });
