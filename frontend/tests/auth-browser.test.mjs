@@ -15,9 +15,11 @@ for (const action of ["edit", "delete"]) {
     const browser = await chromium.launch({ executablePath: browserPath, headless: true });
     const context = await browser.newContext();
     const cors = { "access-control-allow-origin": origin, "access-control-allow-credentials": "true", "access-control-allow-methods": "POST", "access-control-allow-headers": "Content-Type, Authorization" };
-    let releaseList;
+    let releaseList, releaseDelete;
     const listGate = new Promise((resolve) => { releaseList = resolve; });
+    const deleteGate = new Promise((resolve) => { releaseDelete = resolve; });
     let failUpdate = true;
+    let failDelete = true;
     try {
       await context.route("http://localhost:8080/auth/**", async (route) => {
         if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
@@ -31,7 +33,11 @@ for (const action of ["edit", "delete"]) {
           await listGate;
           return route.fulfill({ status: 200, headers: cors, json: [{ id: 1, url: "https://old.example", interval_seconds: 60 }] });
         }
-        if (pathname === "/monitors/1/delete") return route.fulfill({ status: 204, headers: cors });
+        if (pathname === "/monitors/1/delete") {
+          if (failDelete) { failDelete = false; return route.fulfill({ status: 500, headers: cors }); }
+          await deleteGate;
+          return route.fulfill({ status: 204, headers: cors });
+        }
         if (pathname === "/monitors/1/update") {
           if (failUpdate) { failUpdate = false; return route.fulfill({ status: 500, headers: cors }); }
           return route.fulfill({ status: 200, headers: cors, json: { id: 1, ...route.request().postDataJSON() } });
@@ -39,6 +45,7 @@ for (const action of ["edit", "delete"]) {
         return route.fulfill({ status: 201, headers: cors, json: { id: 1, ...route.request().postDataJSON() } });
       });
       const page = await context.newPage();
+      if (action === "delete") await page.setViewportSize({ width: 375, height: 812 });
       await page.goto(frontendUrl);
       await page.getByText("Загружаем сайты…").waitFor();
       await page.getByRole("button", { name: /Добавить сайт/ }).click();
@@ -56,11 +63,25 @@ for (const action of ["edit", "delete"]) {
         await page.getByRole("button", { name: "Сохранить", exact: true }).click();
         await page.getByText("https://new.example", { exact: true }).waitFor();
       } else {
-        await page.getByRole("button", { name: "Удалить https://old.example" }).click();
-        await page.getByText("Удалить сайт навсегда?").waitFor();
-        await page.locator(".monitor-actions").getByRole("button", { name: "Отмена" }).click();
-        await page.getByRole("button", { name: "Удалить https://old.example" }).click();
-        await page.locator(".monitor-actions").getByRole("button", { name: "Удалить", exact: true }).click();
+        const deleteButton = page.getByRole("button", { name: "Удалить https://old.example" });
+        await deleteButton.click();
+        const dialog = page.getByRole("dialog", { name: "Удалить сайт?" });
+        await dialog.getByText("https://old.example", { exact: false }).waitFor();
+        assert.equal(await dialog.getByRole("button", { name: "Отмена" }).evaluate((element) => element === document.activeElement), true);
+        await page.keyboard.press("Escape");
+        await dialog.waitFor({ state: "hidden" });
+        assert.equal(await deleteButton.evaluate((element) => element === document.activeElement), true);
+        await deleteButton.click();
+        await dialog.getByRole("button", { name: "Отмена" }).click();
+        await deleteButton.click();
+        await dialog.getByRole("button", { name: "Удалить сайт" }).click();
+        await dialog.getByRole("alert").waitFor();
+        await dialog.getByRole("button", { name: "Удалить сайт" }).click();
+        await dialog.getByRole("button", { name: "Удаляем…" }).waitFor();
+        assert.equal(await dialog.getByRole("button", { name: "Отмена" }).isDisabled(), true);
+        await page.keyboard.press("Escape");
+        assert.equal(await dialog.isVisible(), true);
+        releaseDelete();
         await page.getByText("Пока нет добавленных сайтов.").waitFor();
       }
       const listResponse = page.waitForResponse((response) => response.url().endsWith("/monitors/list") && response.status() === 200);
@@ -69,7 +90,7 @@ for (const action of ["edit", "delete"]) {
       await page.getByText("https://old.example", { exact: true }).waitFor({ state: "hidden" });
       if (action === "edit") await page.getByText("https://new.example", { exact: true }).waitFor();
       else await page.getByText("Пока нет добавленных сайтов.").waitFor();
-    } finally { releaseList(); await context.close(); await browser.close(); }
+    } finally { releaseList(); releaseDelete(); await context.close(); await browser.close(); }
   });
 }
 

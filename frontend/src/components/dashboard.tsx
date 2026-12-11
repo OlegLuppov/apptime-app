@@ -33,6 +33,7 @@ export function Dashboard() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [actionError, setActionError] = useState("");
+  const deleteTrigger = useRef<HTMLButtonElement | null>(null);
   const changes = useRef({ version: 0, items: new Map<number, { version: number; monitor: Monitor | null }>() });
 
   function recordChange(id: number, monitor: Monitor | null) {
@@ -163,6 +164,8 @@ export function Dashboard() {
     }
   }
 
+  const deletingMonitor = monitors?.find((monitor) => monitor.id === deletingId);
+
   return (
     <div className="dashboard-shell">
       <header className="dashboard-header">
@@ -190,12 +193,67 @@ export function Dashboard() {
           <div className="monitor-form-actions"><button className="button button-primary" disabled={saving} type="submit">{saving ? "Сохраняем…" : editingId === null ? "Создать" : "Сохранить"}</button><button className="monitor-cancel" type="button" disabled={saving} onClick={() => setShowForm(false)}>Отмена</button></div>
         </form>}
         {monitorError && <p role="alert">{monitorError} <button className="inline-button" onClick={() => { setMonitorError(""); setMonitorAttempt((value) => value + 1); }}>Повторить</button></p>}
-        {actionError && <p role="alert">{actionError}</p>}
-        {monitors === null ? !monitorError && <p className="monitor-empty">Загружаем сайты…</p> : monitors.length === 0 ? !monitorError && <p className="monitor-empty">Пока нет добавленных сайтов.</p> : <ul className="monitor-list">{monitors.map((monitor) => <li key={monitor.id}><div><strong>{monitor.url}</strong><p>{formatMonitorInterval(monitor.interval_seconds)}</p></div><div className="monitor-actions">{deletingId === monitor.id ? <><span>Удалить сайт навсегда?</span><button type="button" disabled={saving} onClick={() => void handleDelete(monitor.id)}>Удалить</button><button type="button" disabled={saving} onClick={() => { setDeletingId(null); setActionError(""); }}>Отмена</button></> : <><button type="button" disabled={saving} aria-label={`Редактировать ${monitor.url}`} onClick={() => openEdit(monitor)}>Редактировать</button><button type="button" disabled={saving} aria-label={`Удалить ${monitor.url}`} onClick={() => { setDeletingId(monitor.id); setActionError(""); }}>Удалить</button></>}</div></li>)}</ul>}
+        {monitors === null ? !monitorError && <p className="monitor-empty">Загружаем сайты…</p> : monitors.length === 0 ? !monitorError && <p className="monitor-empty">Пока нет добавленных сайтов.</p> : <ul className="monitor-list">{monitors.map((monitor) => <li key={monitor.id}>
+          <div><strong>{monitor.url}</strong><p>{formatMonitorInterval(monitor.interval_seconds)}</p></div>
+          <div className="monitor-actions">
+            <button className="monitor-action monitor-action-edit" type="button" disabled={saving} aria-label={`Редактировать ${monitor.url}`} onClick={() => openEdit(monitor)}>
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m15 5 4 4M4 20l4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11L4 20Z" /></svg>
+              Редактировать
+            </button>
+            <button className="monitor-action monitor-action-delete" type="button" disabled={saving} aria-label={`Удалить ${monitor.url}`} onClick={(event) => { deleteTrigger.current = event.currentTarget; setDeletingId(monitor.id); setActionError(""); }}>
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
+              Удалить
+            </button>
+          </div>
+        </li>)}</ul>}
+        {deletingMonitor && <DeleteMonitorDialog
+          monitor={deletingMonitor}
+          saving={saving}
+          error={actionError}
+          onCancel={() => { setDeletingId(null); setActionError(""); deleteTrigger.current?.focus(); }}
+          onConfirm={() => void handleDelete(deletingMonitor.id)}
+        />}
         {moreError && <p role="alert">{moreError}</p>}
         {monitorCursor !== null && <button className="inline-button" type="button" disabled={loadingMore} onClick={() => void loadMore()}>{loadingMore ? "Загружаем…" : "Показать ещё"}</button>}
       </main>
       <footer className="home-footer"><span>© Apptime</span></footer>
     </div>
+  );
+}
+
+function DeleteMonitorDialog({ monitor, saving, error, onCancel, onConfirm }: {
+  monitor: Monitor;
+  saving: boolean;
+  error: string;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const element = dialog.current;
+    element?.showModal();
+    return () => element?.close();
+  }, []);
+
+  function dismiss() {
+    if (saving) return;
+    dialog.current?.close();
+    onCancel();
+  }
+
+  return (
+    <dialog className="monitor-dialog" ref={dialog} aria-labelledby="delete-monitor-title" aria-describedby="delete-monitor-description" onCancel={(event) => { event.preventDefault(); dismiss(); }}>
+      <div className="monitor-dialog-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
+      </div>
+      <h2 id="delete-monitor-title">Удалить сайт?</h2>
+      <p id="delete-monitor-description">Точка мониторинга <strong>{monitor.url}</strong> будет удалена навсегда. Это действие нельзя отменить.</p>
+      {error && <p className="form-error" role="alert">{error}</p>}
+      <div className="monitor-dialog-actions">
+        <button className="monitor-dialog-cancel" type="button" disabled={saving} onClick={dismiss} autoFocus>Отмена</button>
+        <button className="monitor-dialog-confirm" type="button" disabled={saving} onClick={onConfirm}>{saving ? "Удаляем…" : "Удалить сайт"}</button>
+      </div>
+    </dialog>
   );
 }
