@@ -67,6 +67,10 @@ button { cursor: pointer; }
 .monitor-list strong { display: block; overflow-wrap: anywhere; font-size: 15px; line-height: 1.5; }
 .monitor-list p { color: #788175; font-size: 13px; line-height: 1.5; margin: 6px 0 0; }
 .monitor-list li > span { flex: none; color: #526d43; background: #edf4e5; border-radius: 20px; padding: 7px 12px; font-size: 12px; font-weight: 700; }
+.monitor-actions { display: flex; flex: none; align-items: center; flex-wrap: wrap; gap: 14px; }
+.monitor-actions button { border: 0; padding: 4px 0; background: none; color: #526d43; font: inherit; font-size: 13px; cursor: pointer; }
+.monitor-actions button:disabled { opacity: .5; cursor: default; }
+.monitor-actions span { color: #788175; font-size: 13px; }
 .profile-actions { position: relative; display: flex; align-items: center; gap: 16px; min-width: 0; }
 .profile-menu { position: relative; z-index: 2; }
 .profile-menu summary { list-style: none; display: flex; align-items: center; gap: 10px; cursor: pointer; font-size: 13px; font-weight: 700; }

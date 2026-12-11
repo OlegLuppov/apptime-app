@@ -10,6 +10,69 @@ const frontendUrl = process.env.TEST_FRONTEND_URL || "http://localhost:3000";
 const browserPath = process.env.BROWSER_EXECUTABLE_PATH || "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
 const origin = new URL(frontendUrl).origin;
 
+for (const action of ["edit", "delete"]) {
+  test(`поздний список не отменяет ${action === "edit" ? "редактирование" : "удаление"}`, async () => {
+    const browser = await chromium.launch({ executablePath: browserPath, headless: true });
+    const context = await browser.newContext();
+    const cors = { "access-control-allow-origin": origin, "access-control-allow-credentials": "true", "access-control-allow-methods": "POST", "access-control-allow-headers": "Content-Type, Authorization" };
+    let releaseList;
+    const listGate = new Promise((resolve) => { releaseList = resolve; });
+    let failUpdate = true;
+    try {
+      await context.route("http://localhost:8080/auth/**", async (route) => {
+        if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+        if (route.request().url().endsWith("/profile")) return route.fulfill({ status: 200, headers: cors, json: { name: "Алиса", email: "alice@example.com" } });
+        return route.fulfill({ status: 200, headers: cors, json: { access_token: "jwt", expires_in: 86400 } });
+      });
+      await context.route("http://localhost:8080/monitors**", async (route) => {
+        if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+        const pathname = new URL(route.request().url()).pathname;
+        if (pathname === "/monitors/list") {
+          await listGate;
+          return route.fulfill({ status: 200, headers: cors, json: [{ id: 1, url: "https://old.example", interval_seconds: 60 }] });
+        }
+        if (pathname === "/monitors/1/delete") return route.fulfill({ status: 204, headers: cors });
+        if (pathname === "/monitors/1/update") {
+          if (failUpdate) { failUpdate = false; return route.fulfill({ status: 500, headers: cors }); }
+          return route.fulfill({ status: 200, headers: cors, json: { id: 1, ...route.request().postDataJSON() } });
+        }
+        return route.fulfill({ status: 201, headers: cors, json: { id: 1, ...route.request().postDataJSON() } });
+      });
+      const page = await context.newPage();
+      await page.goto(frontendUrl);
+      await page.getByText("Загружаем сайты…").waitFor();
+      await page.getByRole("button", { name: /Добавить сайт/ }).click();
+      await page.getByLabel("URL сайта").fill("https://old.example");
+      await page.getByRole("button", { name: "Создать", exact: true }).click();
+      await page.getByText("https://old.example", { exact: true }).waitFor();
+      if (action === "edit") {
+        await page.getByRole("button", { name: "Редактировать https://old.example" }).click();
+        assert.equal(await page.getByLabel("URL сайта").inputValue(), "https://old.example");
+        assert.equal(await page.getByLabel("Частота опроса").inputValue(), "1");
+        await page.getByLabel("URL сайта").fill("https://new.example");
+        await page.getByLabel("Частота опроса").fill("7");
+        await page.getByRole("button", { name: "Сохранить", exact: true }).click();
+        await page.locator(".monitor-form").getByRole("alert").waitFor();
+        await page.getByRole("button", { name: "Сохранить", exact: true }).click();
+        await page.getByText("https://new.example", { exact: true }).waitFor();
+      } else {
+        await page.getByRole("button", { name: "Удалить https://old.example" }).click();
+        await page.getByText("Удалить сайт навсегда?").waitFor();
+        await page.locator(".monitor-actions").getByRole("button", { name: "Отмена" }).click();
+        await page.getByRole("button", { name: "Удалить https://old.example" }).click();
+        await page.locator(".monitor-actions").getByRole("button", { name: "Удалить", exact: true }).click();
+        await page.getByText("Пока нет добавленных сайтов.").waitFor();
+      }
+      const listResponse = page.waitForResponse((response) => response.url().endsWith("/monitors/list") && response.status() === 200);
+      releaseList();
+      await listResponse;
+      await page.getByText("https://old.example", { exact: true }).waitFor({ state: "hidden" });
+      if (action === "edit") await page.getByText("https://new.example", { exact: true }).waitFor();
+      else await page.getByText("Пока нет добавленных сайтов.").waitFor();
+    } finally { releaseList(); await context.close(); await browser.close(); }
+  });
+}
+
 test("форма доступна при ошибке загрузки списка", async () => {
   const browser = await chromium.launch({ executablePath: browserPath, headless: true });
   const context = await browser.newContext();

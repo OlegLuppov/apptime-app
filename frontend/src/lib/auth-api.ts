@@ -103,6 +103,18 @@ export async function createMonitor(url: string, interval: number): Promise<Moni
   if (!isMonitor(data)) throw new AuthError(500);
   return data;
 }
+
+/** Updates a monitor's URL and interval. */
+export async function updateMonitor(id: number, url: string, interval: number): Promise<Monitor> {
+  const data = await monitorRequest(`/monitors/${id}/update`, { url, interval_seconds: interval });
+  if (!isMonitor(data) || data.id !== id) throw new AuthError(500);
+  return data;
+}
+
+/** Permanently deletes a monitor. */
+export async function deleteMonitor(id: number): Promise<void> {
+  await monitorRequest(`/monitors/${id}/delete`);
+}
 const lockName = `apptime-auth:${apiUrl}`;
 let pendingRefresh: Promise<Tokens | null> | null = null;
 

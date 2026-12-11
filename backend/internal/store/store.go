@@ -74,7 +74,10 @@ func (s *Store) CreateMonitor(ctx context.Context, monitor *Monitor) error {
 		if count >= MonitorQuota {
 			return ErrMonitorQuota
 		}
-		if err := tx.Model(&Monitor{}).Where("user_id = ? AND created_at > clock_timestamp() - interval '1 minute'", monitor.UserID).Count(&count).Error; err != nil {
+		if err := tx.Exec(`DELETE FROM monitor_creations WHERE user_id = ? AND created_at <= clock_timestamp() - interval '1 minute'`, monitor.UserID).Error; err != nil {
+			return err
+		}
+		if err := tx.Table("monitor_creations").Where("user_id = ?", monitor.UserID).Count(&count).Error; err != nil {
 			return err
 		}
 		if count >= MonitorRatePerMinute {
@@ -83,8 +86,39 @@ func (s *Store) CreateMonitor(ctx context.Context, monitor *Monitor) error {
 		if err := tx.Raw(`SELECT clock_timestamp()`).Scan(&monitor.CreatedAt).Error; err != nil {
 			return err
 		}
-		return tx.Create(monitor).Error
+		if err := tx.Create(monitor).Error; err != nil {
+			return err
+		}
+		return tx.Exec(`INSERT INTO monitor_creations (monitor_id, user_id, created_at) VALUES (?, ?, ?)`, monitor.ID, monitor.UserID, monitor.CreatedAt).Error
 	})
+}
+
+// UpdateMonitor updates an owned monitor and returns its persisted values.
+func (s *Store) UpdateMonitor(ctx context.Context, userID, id int64, url string, interval int) (Monitor, error) {
+	var monitor Monitor
+	result := s.db.WithContext(ctx).Model(&monitor).
+		Clauses(clause.Returning{}).
+		Where("id = ? AND user_id = ?", id, userID).
+		Updates(map[string]any{"url": url, "interval_seconds": interval})
+	if result.Error != nil {
+		return Monitor{}, result.Error
+	}
+	if result.RowsAffected == 0 {
+		return Monitor{}, ErrNotFound
+	}
+	return monitor, nil
+}
+
+// DeleteMonitor removes an owned monitor.
+func (s *Store) DeleteMonitor(ctx context.Context, userID, id int64) error {
+	result := s.db.WithContext(ctx).Where("id = ? AND user_id = ?", id, userID).Delete(&Monitor{})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // ListMonitors returns a page in descending ID order; a positive before excludes that ID.

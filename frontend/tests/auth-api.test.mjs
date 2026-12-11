@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import axios from "axios";
-import { AuthError, authenticatedClient, createMonitor, downloadFile, errorMessage, formatMonitorInterval, getMonitors, getProfile, login, logout, mergeMonitors, refresh, register, sessionClient, setAccessToken, updateProfile, uploadAvatar, uploadFile, validMonitorUrl, validateCredentials } from "../src/lib/auth-api.ts";
+import { AuthError, authenticatedClient, createMonitor, deleteMonitor, downloadFile, errorMessage, formatMonitorInterval, getMonitors, getProfile, login, logout, mergeMonitors, refresh, register, sessionClient, setAccessToken, updateMonitor, updateProfile, uploadAvatar, uploadFile, validMonitorUrl, validateCredentials } from "../src/lib/auth-api.ts";
 
 function mockClients(handler) {
   const previousSession = sessionClient.defaults.adapter;
@@ -61,6 +61,21 @@ test("список, создание и произвольные интерва�
     for (const [seconds, expected] of [[7, "Интервал: 7 секунд"], [60, "Интервал: 1 минута"], [600, "Интервал: 10 минут"], [7200, "Интервал: 2 часа"], [11, "Интервал: 11 секунд"], [21, "Интервал: 21 секунда"]]) {
       assert.equal(formatMonitorInterval(seconds), expected);
     }
+  } finally { restore(); }
+});
+
+test("редактирование и удаление используют защищённые запросы", async () => {
+  const calls = [];
+  const restore = mockClients((config) => {
+    calls.push(config);
+    return config.url.endsWith("/update") ? { data: { id: 7, ...JSON.parse(config.data) } } : { status: 204 };
+  });
+  try {
+    setAccessToken("jwt");
+    assert.deepEqual(await updateMonitor(7, "https://new.example", 420), { id: 7, url: "https://new.example", interval_seconds: 420 });
+    await deleteMonitor(7);
+    assert.deepEqual(calls.map((call) => call.url), ["/monitors/7/update", "/monitors/7/delete"]);
+    assert.ok(calls.every((call) => call.headers.get("Authorization") === "Bearer jwt"));
   } finally { restore(); }
 });
 

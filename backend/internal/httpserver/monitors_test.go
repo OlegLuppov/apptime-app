@@ -28,6 +28,76 @@ func (f *fakeMonitors) CreateMonitor(_ context.Context, monitor *store.Monitor) 
 	return nil
 }
 
+func (f *fakeMonitors) UpdateMonitor(_ context.Context, userID, id int64, url string, interval int) (store.Monitor, error) {
+	for i := range f.items {
+		if f.items[i].UserID == userID && f.items[i].ID == id {
+			f.items[i].URL = url
+			f.items[i].IntervalSeconds = interval
+			return f.items[i], nil
+		}
+	}
+	return store.Monitor{}, store.ErrNotFound
+}
+
+func (f *fakeMonitors) DeleteMonitor(_ context.Context, userID, id int64) error {
+	for i, item := range f.items {
+		if item.UserID == userID && item.ID == id {
+			f.items = append(f.items[:i], f.items[i+1:]...)
+			return nil
+		}
+	}
+	return store.ErrNotFound
+}
+
+func TestUpdateDeleteMonitor(t *testing.T) {
+	repo := &fakeMonitors{items: []store.Monitor{{ID: 1, UserID: 1, URL: "https://old.example", IntervalSeconds: 60}}}
+	handler := NewWithStorageDirs(&fakeAuth{}, "http://localhost:3000", t.TempDir(), t.TempDir(), repo)
+	request := func(path, token, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		return w
+	}
+	body := `{"url":" https://new.example ","interval_seconds":420}`
+	for _, tc := range []struct {
+		path, token, body string
+		status            int
+	}{
+		{"/monitors/1/update", "", body, 401},
+		{"/monitors/invalid/update", "jwt", body, 400},
+		{"/monitors/0/delete", "jwt", "", 400},
+		{"/monitors/1/update", "other", body, 404},
+		{"/monitors/1/delete", "other", "", 404},
+		{"/monitors/999/delete", "jwt", "", 404},
+		{"/monitors/1/update", "jwt", `{"url":"ftp://example.com","interval_seconds":60}`, 400},
+		{"/monitors/1/update", "jwt", `{"url":"https://example.com","interval_seconds":0}`, 400},
+		{"/monitors/1/update", "jwt", body, 200},
+	} {
+		w := request(tc.path, tc.token, tc.body)
+		if w.Code != tc.status {
+			t.Errorf("%s: got %d want %d: %s", tc.path, w.Code, tc.status, w.Body.String())
+		}
+	}
+	if repo.items[0].URL != "https://new.example" || repo.items[0].IntervalSeconds != 420 {
+		t.Fatalf("updated monitor: %+v", repo.items[0])
+	}
+	repo.denied = true
+	if w := request("/monitors/1/delete", "jwt", ""); w.Code != 429 || w.Header().Get("Retry-After") != "60" {
+		t.Fatalf("request limit: %d", w.Code)
+	}
+	repo.denied = false
+	if w := request("/monitors/1/delete", "jwt", ""); w.Code != 204 || len(repo.items) != 0 {
+		t.Fatalf("delete: %d %+v", w.Code, repo.items)
+	}
+	if w := request("/monitors/1/delete", "jwt", ""); w.Code != 404 {
+		t.Fatalf("repeated delete: %d", w.Code)
+	}
+}
+
 func TestMonitorLimitsAndCursor(t *testing.T) {
 	repo := &fakeMonitors{}
 	handler := NewWithStorageDirs(&fakeAuth{}, "http://localhost:3000", t.TempDir(), t.TempDir(), repo)

@@ -70,6 +70,7 @@ func TestAuthWithPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer sqlDB.Close()
+	sqlDB.SetMaxOpenConns(20)
 	migration, err := os.ReadFile(filepath.Join("..", "..", "migrations", "001_auth.sql"))
 	if err != nil {
 		t.Fatal(err)
@@ -101,6 +102,10 @@ func TestAuthWithPostgres(t *testing.T) {
 	}
 	if err := migrations.Apply(db); err != nil {
 		t.Fatalf("repeat migration: %v", err)
+	}
+	var seededCreations int64
+	if err := db.Raw(`SELECT count(*) FROM monitor_creations WHERE user_id = (SELECT id FROM users WHERE email = 'existing@example.com')`).Scan(&seededCreations).Error; err != nil || seededCreations != 1 {
+		t.Fatalf("seeded creations: %d %v", seededCreations, err)
 	}
 	var legacyCount int64
 	if err := db.Raw(`SELECT count(*) FROM monitors WHERE url = 'https://legacy.example' AND interval_seconds = 60`).Scan(&legacyCount).Error; err != nil || legacyCount != 1 {
@@ -312,6 +317,48 @@ func TestAuthWithPostgres(t *testing.T) {
 func testMonitorLimits(t *testing.T, db *gorm.DB, repo *store.Store) {
 	t.Helper()
 	ctx := context.Background()
+	t.Run("deletion preserves creation rate and ownership", func(t *testing.T) {
+		owner := store.User{Email: "owner-monitor@example.com", Name: "owner", PasswordHash: "hash"}
+		other := store.User{Email: "other-monitor@example.com", Name: "other", PasswordHash: "hash"}
+		if err := db.Create(&owner).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Create(&other).Error; err != nil {
+			t.Fatal(err)
+		}
+		var first store.Monitor
+		for i := 0; i < store.MonitorRatePerMinute; i++ {
+			item := store.Monitor{UserID: owner.ID, URL: "https://example.com", IntervalSeconds: 60}
+			if err := repo.CreateMonitor(ctx, &item); err != nil {
+				t.Fatal(err)
+			}
+			if i == 0 {
+				first = item
+			}
+		}
+		if _, err := repo.UpdateMonitor(ctx, other.ID, first.ID, "https://other.example", 5); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("other update: %v", err)
+		}
+		if err := repo.DeleteMonitor(ctx, other.ID, first.ID); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("other delete: %v", err)
+		}
+		updated, err := repo.UpdateMonitor(ctx, owner.ID, first.ID, "https://new.example", 420)
+		if err != nil || updated.ID != first.ID || updated.URL != "https://new.example" || updated.IntervalSeconds != 420 || !updated.CreatedAt.Equal(first.CreatedAt) {
+			t.Fatalf("update: %+v %v", updated, err)
+		}
+		if err := repo.DeleteMonitor(ctx, owner.ID, first.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.CreateMonitor(ctx, &store.Monitor{UserID: owner.ID, URL: "https://example.com", IntervalSeconds: 60}); !errors.Is(err, store.ErrMonitorRate) {
+			t.Fatalf("rate after deletion: %v", err)
+		}
+		if err := db.Exec(`UPDATE monitor_creations SET created_at = clock_timestamp() - interval '2 minutes' WHERE user_id = ?`, owner.ID).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.CreateMonitor(ctx, &store.Monitor{UserID: owner.ID, URL: "https://example.com", IntervalSeconds: 60}); err != nil {
+			t.Fatalf("create after window: %v", err)
+		}
+	})
 	t.Run("request rate across concurrent calls", func(t *testing.T) {
 		user := store.User{Email: "request-rate@example.com", Name: "rate", PasswordHash: "hash"}
 		if err := db.Create(&user).Error; err != nil {
