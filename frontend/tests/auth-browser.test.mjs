@@ -9,6 +9,7 @@ import { chromium } from "playwright-core";
 const frontendUrl = process.env.TEST_FRONTEND_URL || "http://localhost:3000";
 const browserPath = process.env.BROWSER_EXECUTABLE_PATH || "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
 const origin = new URL(frontendUrl).origin;
+const liveApiUrl = process.env.TEST_API_URL || "http://localhost:8080";
 
 for (const action of ["edit", "delete"]) {
   test(`поздний список не отменяет ${action === "edit" ? "редактирование" : "удаление"}`, async () => {
@@ -635,7 +636,7 @@ test("регистрация и вход через реальный backend", {
     await page.getByLabel("Email").fill(email);
     await page.getByLabel("Пароль", { exact: true }).fill(password);
     if (process.env.TEST_SCREENSHOT) await page.screenshot({ path: process.env.TEST_SCREENSHOT, fullPage: true });
-    const registration = page.waitForResponse((response) => response.url() === "http://localhost:8080/auth/register" && response.request().method() === "POST");
+    const registration = page.waitForResponse((response) => response.url() === `${liveApiUrl}/auth/register` && response.request().method() === "POST");
     await page.getByRole("button", { name: "Создать аккаунт", exact: true }).click();
     const response = await registration;
     created = response.status() === 201;
@@ -646,6 +647,18 @@ test("регистрация и вход через реальный backend", {
     assert.equal(cookie?.secure, true);
     assert.equal(cookie?.path, "/auth/refresh");
 
+    await page.getByRole("button", { name: /Добавить сайт/ }).click();
+    await page.getByLabel("URL сайта").fill("https://monitor-test.example");
+    await page.getByRole("button", { name: "Создать", exact: true }).click();
+    await page.getByText("https://monitor-test.example", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Удалить https://monitor-test.example" }).click();
+    const deletion = page.waitForResponse((result) => /\/monitors\/\d+\/delete$/.test(result.url()) && result.request().method() === "POST");
+    await page.getByRole("dialog", { name: "Удалить сайт?" }).getByRole("button", { name: "Удалить сайт" }).click();
+    assert.equal((await deletion).status(), 204);
+    await page.getByText("Пока нет добавленных сайтов.").waitFor();
+    await page.reload();
+    await page.getByText("Пока нет добавленных сайтов.").waitFor();
+
     await page.getByRole("button", { name: "Меню профиля" }).click();
     await page.getByRole("link", { name: /Просмотр и редактирование/ }).click();
     const png = await page.evaluate(() => {
@@ -654,8 +667,8 @@ test("регистрация и вход через реальный backend", {
       return canvas.toDataURL("image/png").split(",")[1];
     });
     await page.getByLabel("Загрузить аватар").setInputFiles({ name: "avatar.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
-    const upload = page.waitForResponse((result) => result.url() === "http://localhost:8080/files" && result.request().method() === "POST");
-    const avatarUpdate = page.waitForResponse((result) => result.url() === "http://localhost:8080/auth/profile/avatar/from-file" && result.request().method() === "POST");
+    const upload = page.waitForResponse((result) => result.url() === `${liveApiUrl}/files` && result.request().method() === "POST");
+    const avatarUpdate = page.waitForResponse((result) => result.url() === `${liveApiUrl}/auth/profile/avatar/from-file` && result.request().method() === "POST");
     await page.getByRole("button", { name: /Сохранить изменения/ }).click();
     const uploaded = await upload;
     assert.equal(uploaded.status(), 201);
@@ -673,7 +686,7 @@ test("регистрация и вход через реальный backend", {
     await page.getByLabel("Имя").waitFor();
     await page.waitForFunction(() => document.querySelector(".profile-avatar-large img")?.naturalWidth > 0);
     await page.getByLabel("Имя").fill("Обновлено");
-    const update = page.waitForResponse((result) => result.url() === "http://localhost:8080/auth/profile/update" && result.request().method() === "POST");
+    const update = page.waitForResponse((result) => result.url() === `${liveApiUrl}/auth/profile/update` && result.request().method() === "POST");
     await page.getByRole("button", { name: /Сохранить изменения/ }).click();
     assert.equal((await update).status(), 200);
     await page.getByText("Изменения сохранены.").waitFor();
@@ -681,7 +694,7 @@ test("регистрация и вход через реальный backend", {
     await page.getByLabel("Имя").waitFor();
     assert.equal(await page.getByLabel("Имя").inputValue(), "Обновлено");
     await page.getByLabel("Имя").fill("Олег Л");
-    const spaceUpdate = page.waitForResponse((result) => result.url() === "http://localhost:8080/auth/profile/update" && result.request().method() === "POST");
+    const spaceUpdate = page.waitForResponse((result) => result.url() === `${liveApiUrl}/auth/profile/update` && result.request().method() === "POST");
     await page.getByRole("button", { name: /Сохранить изменения/ }).click();
     assert.equal((await spaceUpdate).status(), 200);
     await page.getByText("Изменения сохранены.").waitFor();

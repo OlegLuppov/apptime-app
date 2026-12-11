@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -186,6 +187,25 @@ func TestAuthWithPostgres(t *testing.T) {
 	handler.ServeHTTP(otherList, otherReq)
 	if err := json.Unmarshal(otherList.Body.Bytes(), &monitors); otherList.Code != http.StatusOK || err != nil || len(monitors) != 0 {
 		t.Fatalf("other user's monitors: %d %+v %v", otherList.Code, monitors, err)
+	}
+	deletePath := "/monitors/" + strconv.FormatInt(monitor.ID, 10) + "/delete"
+	otherDelete := httptest.NewRequest("POST", deletePath, nil)
+	otherDelete.Header.Set("Authorization", "Bearer "+otherTokens.AccessToken)
+	otherDeleteResponse := httptest.NewRecorder()
+	handler.ServeHTTP(otherDeleteResponse, otherDelete)
+	if otherDeleteResponse.Code != http.StatusNotFound {
+		t.Fatalf("delete other user's monitor: %d", otherDeleteResponse.Code)
+	}
+	deleted := profileRequest(deletePath, "")
+	if deleted.Code != http.StatusNoContent {
+		t.Fatalf("delete monitor: %d %s", deleted.Code, deleted.Body.String())
+	}
+	listed = profileRequest("/monitors/list", "")
+	if listed.Code != http.StatusOK || strings.TrimSpace(listed.Body.String()) != "[]" {
+		t.Fatalf("list after deletion: %d %s", listed.Code, listed.Body.String())
+	}
+	if repeated := profileRequest(deletePath, ""); repeated.Code != http.StatusNotFound {
+		t.Fatalf("repeat deletion: %d", repeated.Code)
 	}
 	updated := profileRequest("/auth/profile/update", `{"name":"Алиса"}`)
 	if updated.Code != http.StatusOK {
