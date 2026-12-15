@@ -1,12 +1,27 @@
 {
   "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "(?:functions\\.)?apply_patch|Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node scripts/protect-committed-migrations.cjs"
+          }
+        ]
+      }
+    ],
     "PostToolUse": [
       {
-        "matcher": "apply_patch|Edit|Write",
+        "matcher": "(?:functions\\.)?apply_patch|Edit|Write",
         "hooks": [
           {
             "type": "command",
             "command": "gofmt -w backend"
+          },
+          {
+            "type": "command",
+            "command": "node scripts/lint-changed-frontend.cjs"
           }
         ]
       }
