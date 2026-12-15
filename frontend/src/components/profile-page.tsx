@@ -69,13 +69,13 @@ function ProfileForm() {
             if (!["image/png", "image/jpeg"].includes(selected.type) || selected.size > 5 * 1024 * 1024) {
               if (previewRef.current) URL.revokeObjectURL(previewRef.current);
               previewRef.current = ""; setPreview(""); setFile(null);
-              setAvatarError("Выберите изображение PNG или JPG размером до 5 МБ."); return;
+              setAvatarError("Выберите изображение PNG или JPG размером до 5 МиБ."); return;
             }
             if (previewRef.current) URL.revokeObjectURL(previewRef.current);
             previewRef.current = URL.createObjectURL(selected);
             setPreview(previewRef.current); setFile(selected); setAvatarError(""); setSaved(false);
           }} />
-          <p className="avatar-hint">PNG или JPG, до 5 МБ</p>
+          <p className="avatar-hint">PNG или JPG, до 5 МиБ</p>
         </div>
       </div>
       {avatarError && <p className="field-error" role="alert">{avatarError}</p>}
