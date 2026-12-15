@@ -15,3 +15,4 @@ CREATE TABLE IF NOT EXISTS refresh_sessions (
 );
 
 CREATE INDEX IF NOT EXISTS refresh_sessions_user_id_idx ON refresh_sessions(user_id);
+
