@@ -20,5 +20,15 @@ services:
       timeout: 5s
       retries: 10
 
+  postgres-mcp:
+    profiles: ["mcp"]
+    image: crystaldba/postgres-mcp
+    environment:
+      DATABASE_URI: postgresql://apptime:apptime_dev@postgres:5432/apptime
+    command: ["--access-mode=unrestricted"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
 volumes:
   postgres_data:
