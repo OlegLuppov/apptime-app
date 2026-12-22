@@ -2,3 +2,7 @@
 command = "docker"
 args = ["compose", "run", "--rm", "-T", "postgres-mcp"]
 startup_timeout_sec = 120
+
+[mcp_servers.playwright]
+command = "npx"
+args = ["@playwright/mcp@latest"]
