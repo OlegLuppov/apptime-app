@@ -64,6 +64,10 @@ button { cursor: pointer; }
 .monitor-list { display: grid; gap: 12px; list-style: none; padding: 0; margin: 0 0 40px; }
 .monitor-list li { display: flex; justify-content: space-between; align-items: center; gap: 24px; padding: 22px 24px; background: #fffefa; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 4px 16px #283f2908; }
 .monitor-list li > div { min-width: 0; }
+.monitor-details { display: flex; align-items: center; gap: 14px; }
+.monitor-details > div { min-width: 0; }
+.monitor-favicon { display: grid; place-items: center; flex: none; width: 42px; height: 42px; border: 1px solid #e3e9df; border-radius: 10px; background: #f4f7f0; color: #789274; }
+.monitor-favicon img, .monitor-favicon svg { width: 24px; height: 24px; object-fit: contain; }
 .monitor-list strong { display: block; overflow-wrap: anywhere; font-size: 15px; line-height: 1.5; }
 .monitor-list p { color: #788175; font-size: 13px; line-height: 1.5; margin: 6px 0 0; }
 .monitor-actions { display: flex; flex: none; align-items: center; flex-wrap: wrap; gap: 10px; }

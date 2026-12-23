@@ -113,7 +113,7 @@ func createMonitor(service authService, repo monitorStore) http.HandlerFunc {
 }
 
 // @Summary List monitors
-// @Description Returns up to 25 monitors in descending ID order. Monitor endpoints share a limit of 120 requests per user per minute.
+// @Description Returns up to 25 monitors in descending ID order. Monitor CRUD endpoints share a limit of 120 requests per user per minute.
 // @Tags monitors
 // @Produce json
 // @Security BearerAuth

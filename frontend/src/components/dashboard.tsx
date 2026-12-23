@@ -6,7 +6,7 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/auth-provider";
 import { Brand } from "@/components/brand";
-import { AuthError, avatarUrl, createMonitor, deleteMonitor, errorMessage, formatMonitorInterval, getMonitors, getProfile, mergeMonitors, monitorPageSize, updateMonitor, validMonitorUrl, type Monitor, type Profile } from "@/lib/auth-api";
+import { AuthError, avatarUrl, createMonitor, deleteMonitor, errorMessage, formatMonitorInterval, getMonitorFavicon, getMonitors, getProfile, mergeMonitors, monitorPageSize, updateMonitor, validMonitorUrl, type Monitor, type Profile } from "@/lib/auth-api";
 
 /** Displays the authenticated user's monitors and account navigation. */
 export function Dashboard() {
@@ -194,7 +194,7 @@ export function Dashboard() {
         </form>}
         {monitorError && <p role="alert">{monitorError} <button className="inline-button" onClick={() => { setMonitorError(""); setMonitorAttempt((value) => value + 1); }}>Повторить</button></p>}
         {monitors === null ? !monitorError && <p className="monitor-empty">Загружаем сайты…</p> : monitors.length === 0 ? !monitorError && <p className="monitor-empty">Пока нет добавленных сайтов.</p> : <ul className="monitor-list">{monitors.map((monitor) => <li key={monitor.id}>
-          <div><strong>{monitor.url}</strong><p>{formatMonitorInterval(monitor.interval_seconds)}</p></div>
+          <div className="monitor-details"><MonitorFavicon key={monitor.url} url={monitor.url} /><div><strong>{monitor.url}</strong><p>{formatMonitorInterval(monitor.interval_seconds)}</p></div></div>
           <div className="monitor-actions">
             <button className="monitor-action monitor-action-edit" type="button" disabled={saving} aria-label={`Редактировать ${monitor.url}`} onClick={() => openEdit(monitor)}>
               <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m15 5 4 4M4 20l4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11L4 20Z" /></svg>
@@ -219,6 +219,23 @@ export function Dashboard() {
       <footer className="home-footer"><span>© Apptime</span></footer>
     </div>
   );
+}
+
+function MonitorFavicon({ url }: { url: string }) {
+  const [icon, setIcon] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let objectUrl = "";
+    void getMonitorFavicon(url, controller.signal).then((blob) => {
+      if (!blob || controller.signal.aborted) return;
+      objectUrl = URL.createObjectURL(blob);
+      setIcon(objectUrl);
+    }).catch(() => {});
+    return () => { controller.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, [url]);
+
+  return <span className="monitor-favicon" aria-hidden="true">{icon ? <Image src={icon} alt="" width={24} height={24} unoptimized onError={() => setIcon("")} /> : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18" /></svg>}</span>;
 }
 
 function DeleteMonitorDialog({ monitor, saving, error, onCancel, onConfirm }: {
