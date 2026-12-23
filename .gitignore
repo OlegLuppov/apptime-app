@@ -3,3 +3,4 @@
 /backend/uploads/avatars/
 /backend/uploads/files/
 .envrc
+.playwright-mcp
