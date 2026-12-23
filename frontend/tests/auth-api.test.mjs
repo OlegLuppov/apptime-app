@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import axios from "axios";
-import { AuthError, authenticatedClient, createMonitor, deleteMonitor, downloadFile, errorMessage, formatMonitorInterval, getMonitors, getProfile, login, logout, mergeMonitors, refresh, register, sessionClient, setAccessToken, updateMonitor, updateProfile, uploadAvatar, uploadFile, validMonitorUrl, validateCredentials } from "../src/lib/auth-api.ts";
+import { AuthError, authenticatedClient, createMonitor, deleteMonitor, downloadFile, errorMessage, formatMonitorInterval, getMonitorFavicon, getMonitors, getProfile, login, logout, mergeMonitors, refresh, register, sessionClient, setAccessToken, updateMonitor, updateProfile, uploadAvatar, uploadFile, validMonitorUrl, validateCredentials } from "../src/lib/auth-api.ts";
 
 function mockClients(handler) {
   const previousSession = sessionClient.defaults.adapter;
@@ -76,6 +76,29 @@ test("редактирование и удаление используют за
     await deleteMonitor(7);
     assert.deepEqual(calls.map((call) => call.url), ["/monitors/7/update", "/monitors/7/delete"]);
     assert.ok(calls.every((call) => call.headers.get("Authorization") === "Bearer jwt"));
+  } finally { restore(); }
+});
+
+test("иконка запрашивается отдельно и отсутствие PNG не мешает списку", async () => {
+  const calls = [];
+  const png = new Blob(["png"], { type: "image/png" });
+  const restore = mockClients((config) => {
+    calls.push(config);
+    const { url } = JSON.parse(config.data);
+    if (url.includes("missing")) return { status: 204 };
+    if (url.includes("wrong")) return { data: new Blob(["other"], { type: "text/html" }) };
+    return { data: png };
+  });
+  try {
+    setAccessToken("jwt");
+    const controller = new AbortController();
+    assert.equal(await getMonitorFavicon("https://example.com", controller.signal), png);
+    assert.equal(await getMonitorFavicon("https://missing.example", controller.signal), null);
+    assert.equal(await getMonitorFavicon("https://wrong.example", controller.signal), null);
+    assert.equal(calls[0].url, "/monitors/favicon");
+    assert.equal(calls[0].headers.get("Authorization"), "Bearer jwt");
+    assert.equal(calls[0].responseType, "blob");
+    assert.equal(calls[0].signal, controller.signal);
   } finally { restore(); }
 });
 

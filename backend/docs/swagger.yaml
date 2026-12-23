@@ -41,6 +41,13 @@ definitions:
     - interval_seconds
     - url
     type: object
+  httpserver.faviconRequest:
+    properties:
+      url:
+        type: string
+    required:
+    - url
+    type: object
   httpserver.profileUpdateRequest:
     properties:
       name:
@@ -709,10 +716,67 @@ paths:
       summary: Update a monitor
       tags:
       - monitors
+  /monitors/favicon:
+    post:
+      consumes:
+      - application/json
+      description: 'Finds a PNG icon on a public HTTP(S) site. Private addresses and
+        nonstandard ports are blocked. Limit: 240 requests per user per minute per
+        server.'
+      parameters:
+      - description: Site URL
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/httpserver.faviconRequest'
+      produces:
+      - image/png
+      - application/json
+      responses:
+        "200":
+          description: PNG favicon
+          schema:
+            type: file
+        "204":
+          description: No PNG favicon available
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "415":
+          description: Unsupported Media Type
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          headers:
+            Retry-After:
+              description: Seconds until retry
+              type: string
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Fetch a monitor favicon
+      tags:
+      - monitors
   /monitors/list:
     post:
-      description: Returns up to 25 monitors in descending ID order. Monitor endpoints
-        share a limit of 120 requests per user per minute.
+      description: Returns up to 25 monitors in descending ID order. Monitor CRUD
+        endpoints share a limit of 120 requests per user per minute.
       parameters:
       - description: Return monitors with IDs below this positive cursor
         in: query

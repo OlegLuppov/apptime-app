@@ -90,6 +90,12 @@ async function monitorRequest(path: string, payload?: { url: string; interval_se
   return response.data;
 }
 
+/** Fetches a PNG favicon independently of monitor loading and saving. */
+export async function getMonitorFavicon(url: string, signal: AbortSignal): Promise<Blob | null> {
+  const response = await authenticatedClient.post<Blob>("/monitors/favicon", { url }, { responseType: "blob", signal });
+  return response.status === 200 && response.data.type === "image/png" ? response.data : null;
+}
+
 /** Fetches a page of monitors before the supplied ID, if provided. */
 export async function getMonitors(before?: number): Promise<Monitor[]> {
   const data = await monitorRequest(`/monitors/list${before ? `?before=${before}` : ""}`);

@@ -783,6 +783,91 @@
                 }
             }
         },
+        "/monitors/favicon": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Finds a PNG icon on a public HTTP(S) site. Private addresses and nonstandard ports are blocked. Limit: 240 requests per user per minute per server.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "image/png",
+                    "application/json"
+                ],
+                "tags": [
+                    "monitors"
+                ],
+                "summary": "Fetch a monitor favicon",
+                "parameters": [
+                    {
+                        "description": "Site URL",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/httpserver.faviconRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "PNG favicon",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "204": {
+                        "description": "No PNG favicon available"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpresponse.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpresponse.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httpresponse.ErrorResponse"
+                        }
+                    },
+                    "415": {
+                        "description": "Unsupported Media Type",
+                        "schema": {
+                            "$ref": "#/definitions/httpresponse.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/httpresponse.ErrorResponse"
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "type": "string",
+                                "description": "Seconds until retry"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/httpresponse.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/monitors/list": {
             "post": {
                 "security": [
@@ -790,7 +875,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns up to 25 monitors in descending ID order. Monitor endpoints share a limit of 120 requests per user per minute.",
+                "description": "Returns up to 25 monitors in descending ID order. Monitor CRUD endpoints share a limit of 120 requests per user per minute.",
                 "produces": [
                     "application/json"
                 ],
@@ -1081,6 +1166,17 @@
                 "interval_seconds": {
                     "type": "integer"
                 },
+                "url": {
+                    "type": "string"
+                }
+            }
+        },
+        "httpserver.faviconRequest": {
+            "type": "object",
+            "required": [
+                "url"
+            ],
+            "properties": {
                 "url": {
                     "type": "string"
                 }
