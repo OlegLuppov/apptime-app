@@ -8,12 +8,14 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"apptime/backend/internal/auth"
 	"apptime/backend/internal/httpserver"
+	"apptime/backend/internal/monitoring"
 	"apptime/backend/internal/store"
 	"apptime/backend/migrations"
 	"gorm.io/driver/postgres"
@@ -53,6 +55,8 @@ func main() {
 		log.Fatalf("access database connection: %v", err)
 	}
 	defer sqlDB.Close()
+	sqlDB.SetMaxOpenConns(32)
+	sqlDB.SetMaxIdleConns(8)
 	if err := migrations.Apply(db); err != nil {
 		log.Fatalf("migrate database: %v", err)
 	}
@@ -64,6 +68,15 @@ func main() {
 	server := &http.Server{Addr: envDefault("SERVER_ADDR", ":8080"), Handler: httpserver.NewWithStorageDirs(service, origin, envDefault("AVATAR_DIR", "uploads/avatars"), envDefault("FILE_DIR", "uploads/files"), repo), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	workers, err := strconv.Atoi(envDefault("MONITOR_WORKERS", "128"))
+	if err != nil || workers < 1 || workers > 4096 {
+		log.Fatal("MONITOR_WORKERS must be an integer from 1 to 4096")
+	}
+	monitorDone := make(chan struct{})
+	go func() {
+		defer close(monitorDone)
+		monitoring.Run(ctx, repo, workers)
+	}()
 	go func() {
 		<-ctx.Done()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -76,6 +89,8 @@ func main() {
 	if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
+	stop()
+	<-monitorDone
 }
 
 func envDefault(key, fallback string) string {

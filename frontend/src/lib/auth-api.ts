@@ -13,7 +13,15 @@ export type Credentials = {
 export type Registration = Credentials & { name: string };
 export type Profile = { name: string; email: string; avatarUrl: string };
 export type UploadedFile = { url: string; name: string; size: number };
-export type Monitor = { id: number; url: string; interval_seconds: number };
+export type Monitor = {
+  id: number; url: string; interval_seconds: number;
+  version?: number; status?: "unknown" | "up" | "down";
+  last_checked_at?: string | null; last_http_code?: number | null; last_error?: string | null;
+};
+export type HistoryPeriod = "24h" | "7d" | "30d";
+export type HistoryPoint = { bucket_start: string; total: number; successful: number; percentage: number | null };
+export type MonitorHistory = { monitor: Monitor; total: number; successful: number; percentage: number | null; points: HistoryPoint[] };
+export type HistoryResponse = { period: HistoryPeriod; from: string; to: string; step_seconds: number; items: MonitorHistory[] };
 export const monitorPageSize = 25;
 
 /** Combines monitor pages by ID, preferring later groups and ordering newest first. */
@@ -71,7 +79,12 @@ for (const client of [sessionClient, authenticatedClient]) {
 function isMonitor(value: unknown): value is Monitor {
   if (!value || typeof value !== "object") return false;
   const item = value as Record<string, unknown>;
-  return Number.isSafeInteger(item.id) && (item.id as number) > 0 && typeof item.url === "string" && Number.isSafeInteger(item.interval_seconds) && (item.interval_seconds as number) > 0 && (item.interval_seconds as number) <= 2147483647;
+  return Number.isSafeInteger(item.id) && (item.id as number) > 0 && typeof item.url === "string" && Number.isSafeInteger(item.interval_seconds) && (item.interval_seconds as number) > 0 && (item.interval_seconds as number) <= 2147483647 &&
+    (item.version === undefined || Number.isSafeInteger(item.version) && (item.version as number) > 0) &&
+    (item.status === undefined || ["unknown", "up", "down"].includes(item.status as string)) &&
+    (item.last_checked_at === undefined || item.last_checked_at === null || typeof item.last_checked_at === "string" && Number.isFinite(Date.parse(item.last_checked_at))) &&
+    (item.last_http_code === undefined || item.last_http_code === null || Number.isInteger(item.last_http_code) && (item.last_http_code as number) >= 100 && (item.last_http_code as number) <= 599) &&
+    (item.last_error === undefined || item.last_error === null || typeof item.last_error === "string");
 }
 
 /** Formats an interval using whole hours, minutes, or seconds in Russian. */
@@ -100,6 +113,22 @@ export async function getMonitorFavicon(url: string, signal: AbortSignal): Promi
 export async function getMonitors(before?: number): Promise<Monitor[]> {
   const data = await monitorRequest(`/monitors/list${before ? `?before=${before}` : ""}`);
   if (!Array.isArray(data) || !data.every(isMonitor)) throw new AuthError(500);
+  return data;
+}
+
+/** Fetches one batch of histories at the selected display resolution. */
+export async function getMonitorHistory(ids: number[], period: HistoryPeriod, signal?: AbortSignal): Promise<HistoryResponse> {
+  const { data } = await authenticatedClient.post<HistoryResponse>("/monitors/history", { monitor_ids: ids, period }, { signal });
+  const validCounts = (item: { total: number; successful: number; percentage: number | null }) =>
+    Number.isSafeInteger(item.total) && item.total >= 0 && Number.isSafeInteger(item.successful) && item.successful >= 0 && item.successful <= item.total &&
+    (item.total === 0 ? item.percentage === null : typeof item.percentage === "number" && Number.isFinite(item.percentage) && item.percentage >= 0 && item.percentage <= 100);
+  if (!data || data.period !== period || !Number.isFinite(Date.parse(data.from)) || !Number.isFinite(Date.parse(data.to)) ||
+    !Number.isInteger(data.step_seconds) || data.step_seconds <= 0 || !Array.isArray(data.items) || data.items.length !== ids.length ||
+    new Set(data.items.map((item) => item.monitor?.id)).size !== ids.length ||
+    !data.items.every((item) => isMonitor(item.monitor) && ids.includes(item.monitor.id) && validCounts(item) &&
+      Array.isArray(item.points) && item.points.every((point) => Number.isFinite(Date.parse(point.bucket_start)) && validCounts(point)))) {
+    throw new AuthError(500);
+  }
   return data;
 }
 

@@ -868,6 +868,93 @@
                 }
             }
         },
+        "/monitors/history": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Batch of 1-25 unique owned monitor IDs. Period 24h uses 5-minute steps, 7d hourly, 30d 3-hourly. Empty buckets have null percentages. Shares the 120 requests/minute monitor limit.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "monitors"
+                ],
+                "summary": "Get monitor history",
+                "parameters": [
+                    {
+                        "description": "Monitor IDs and period",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/httpserver.historyRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/store.HistoryResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpresponse.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpresponse.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httpresponse.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpresponse.ErrorResponse"
+                        }
+                    },
+                    "415": {
+                        "description": "Unsupported Media Type",
+                        "schema": {
+                            "$ref": "#/definitions/httpresponse.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/httpresponse.ErrorResponse"
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "type": "string",
+                                "description": "Seconds until retry"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/httpresponse.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/monitors/list": {
             "post": {
                 "security": [
@@ -1182,6 +1269,25 @@
                 }
             }
         },
+        "httpserver.historyRequest": {
+            "type": "object",
+            "properties": {
+                "monitor_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "period": {
+                    "type": "string",
+                    "enum": [
+                        "24h",
+                        "7d",
+                        "30d"
+                    ]
+                }
+            }
+        },
         "httpserver.profileUpdateRequest": {
             "type": "object",
             "required": [
@@ -1241,6 +1347,46 @@
                 }
             }
         },
+        "store.HistoryPoint": {
+            "type": "object",
+            "properties": {
+                "bucket_start": {
+                    "type": "string"
+                },
+                "percentage": {
+                    "type": "number"
+                },
+                "successful": {
+                    "type": "integer"
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        },
+        "store.HistoryResponse": {
+            "type": "object",
+            "properties": {
+                "from": {
+                    "type": "string"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/store.MonitorHistory"
+                    }
+                },
+                "period": {
+                    "type": "string"
+                },
+                "step_seconds": {
+                    "type": "integer"
+                },
+                "to": {
+                    "type": "string"
+                }
+            }
+        },
         "store.Monitor": {
             "type": "object",
             "properties": {
@@ -1253,8 +1399,49 @@
                 "interval_seconds": {
                     "type": "integer"
                 },
+                "last_checked_at": {
+                    "type": "string"
+                },
+                "last_error": {
+                    "type": "string"
+                },
+                "last_http_code": {
+                    "type": "integer"
+                },
+                "next_check_at": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
                 "url": {
                     "type": "string"
+                },
+                "version": {
+                    "type": "integer"
+                }
+            }
+        },
+        "store.MonitorHistory": {
+            "type": "object",
+            "properties": {
+                "monitor": {
+                    "$ref": "#/definitions/store.Monitor"
+                },
+                "percentage": {
+                    "type": "number"
+                },
+                "points": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/store.HistoryPoint"
+                    }
+                },
+                "successful": {
+                    "type": "integer"
+                },
+                "total": {
+                    "type": "integer"
                 }
             }
         }

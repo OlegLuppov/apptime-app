@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import axios from "axios";
-import { AuthError, authenticatedClient, createMonitor, deleteMonitor, downloadFile, errorMessage, formatMonitorInterval, getMonitorFavicon, getMonitors, getProfile, login, logout, mergeMonitors, refresh, register, sessionClient, setAccessToken, updateMonitor, updateProfile, uploadAvatar, uploadFile, validMonitorUrl, validateCredentials } from "../src/lib/auth-api.ts";
+import { AuthError, authenticatedClient, createMonitor, deleteMonitor, downloadFile, errorMessage, formatMonitorInterval, getMonitorFavicon, getMonitorHistory, getMonitors, getProfile, login, logout, mergeMonitors, refresh, register, sessionClient, setAccessToken, updateMonitor, updateProfile, uploadAvatar, uploadFile, validMonitorUrl, validateCredentials } from "../src/lib/auth-api.ts";
 
 function mockClients(handler) {
   const previousSession = sessionClient.defaults.adapter;
@@ -202,4 +202,23 @@ test("восстановление сессии объединяет однов�
     if (navigatorDescriptor) Object.defineProperty(globalThis, "navigator", navigatorDescriptor);
     else delete globalThis.navigator;
   }
+});
+
+
+test("история проверяет счётчики, периоды и принадлежность ID", async () => {
+  const monitor = { id: 1, url: "https://example.com", interval_seconds: 5, version: 1 };
+  const now = new Date().toISOString();
+  let item = { monitor, total: 0, successful: 0, percentage: null, points: [{ bucket_start: now, total: 0, successful: 0, percentage: null }] };
+  const calls = [];
+  const restore = mockClients((config) => { calls.push(config); return { data: { period: "24h", from: now, to: now, step_seconds: 300, items: [item] } }; });
+  try {
+    setAccessToken("jwt");
+    const data = await getMonitorHistory([1], "24h");
+    assert.equal(data.items[0].percentage, null);
+    assert.deepEqual(JSON.parse(calls[0].data), { monitor_ids: [1], period: "24h" });
+    item = { ...item, total: 1, successful: 2, percentage: 200 };
+    await assert.rejects(getMonitorHistory([1], "24h"), AuthError);
+    item = { ...item, total: 1, successful: 1, percentage: 100, monitor: { ...monitor, id: 2 } };
+    await assert.rejects(getMonitorHistory([1], "24h"), AuthError);
+  } finally { restore(); }
 });

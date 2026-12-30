@@ -3,10 +3,8 @@ package httpserver
 import (
 	"bytes"
 	"context"
-	"errors"
 	"image/png"
 	"io"
-	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -15,6 +13,7 @@ import (
 	"time"
 
 	"apptime/backend/internal/httpresponse"
+	"apptime/backend/internal/publichttp"
 	"golang.org/x/net/html"
 )
 
@@ -57,73 +56,11 @@ func allowFaviconRequest(userID int64, now time.Time) bool {
 	return true
 }
 
-var forbiddenNetworks = []netip.Prefix{
-	netip.MustParsePrefix("0.0.0.0/8"), netip.MustParsePrefix("10.0.0.0/8"),
-	netip.MustParsePrefix("100.64.0.0/10"), netip.MustParsePrefix("127.0.0.0/8"),
-	netip.MustParsePrefix("169.254.0.0/16"), netip.MustParsePrefix("172.16.0.0/12"),
-	netip.MustParsePrefix("192.0.0.0/24"), netip.MustParsePrefix("192.0.2.0/24"),
-	netip.MustParsePrefix("192.88.99.0/24"), netip.MustParsePrefix("192.168.0.0/16"),
-	netip.MustParsePrefix("198.18.0.0/15"), netip.MustParsePrefix("198.51.100.0/24"),
-	netip.MustParsePrefix("203.0.113.0/24"), netip.MustParsePrefix("224.0.0.0/4"),
-	netip.MustParsePrefix("240.0.0.0/4"), netip.MustParsePrefix("2001::/23"),
-	netip.MustParsePrefix("2001:db8::/32"), netip.MustParsePrefix("2002::/16"),
-}
+func faviconClient() *http.Client { return publichttp.NewClient() }
 
-func publicAddress(ip netip.Addr) bool {
-	ip = ip.Unmap()
-	if !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.IsLinkLocalUnicast() {
-		return false
-	}
-	if ip.Is6() && !netip.MustParsePrefix("2000::/3").Contains(ip) {
-		return false
-	}
-	for _, prefix := range forbiddenNetworks {
-		if prefix.Contains(ip) {
-			return false
-		}
-	}
-	return true
-}
+func validFaviconURL(u *url.URL) bool { return publichttp.ValidURL(u) }
 
-func faviconClient() *http.Client {
-	transport := &http.Transport{
-		Proxy: nil,
-		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
-			host, port, err := net.SplitHostPort(address)
-			if err != nil || (port != "80" && port != "443") {
-				return nil, errors.New("unsupported address")
-			}
-			addresses, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
-			if err != nil {
-				return nil, err
-			}
-			dialer := net.Dialer{}
-			for _, ip := range addresses {
-				if !publicAddress(ip) {
-					continue
-				}
-				conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
-				if err == nil {
-					return conn, nil
-				}
-			}
-			return nil, errors.New("no reachable public address")
-		},
-	}
-	return &http.Client{
-		Transport: transport,
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 5 || !validFaviconURL(req.URL) {
-				return errors.New("invalid redirect")
-			}
-			return nil
-		},
-	}
-}
-
-func validFaviconURL(u *url.URL) bool {
-	return u != nil && (u.Scheme == "http" || u.Scheme == "https") && u.Hostname() != "" && u.User == nil
-}
+func publicAddress(ip netip.Addr) bool { return publichttp.PublicAddress(ip) }
 
 func faviconResponse(ctx context.Context, client *http.Client, address string, limit int64, truncate bool) ([]byte, *url.URL) {
 	u, err := url.Parse(address)

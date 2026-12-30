@@ -48,6 +48,19 @@ definitions:
     required:
     - url
     type: object
+  httpserver.historyRequest:
+    properties:
+      monitor_ids:
+        items:
+          type: integer
+        type: array
+      period:
+        enum:
+        - 24h
+        - 7d
+        - 30d
+        type: string
+    type: object
   httpserver.profileUpdateRequest:
     properties:
       name:
@@ -87,6 +100,32 @@ definitions:
     - name
     - password
     type: object
+  store.HistoryPoint:
+    properties:
+      bucket_start:
+        type: string
+      percentage:
+        type: number
+      successful:
+        type: integer
+      total:
+        type: integer
+    type: object
+  store.HistoryResponse:
+    properties:
+      from:
+        type: string
+      items:
+        items:
+          $ref: '#/definitions/store.MonitorHistory'
+        type: array
+      period:
+        type: string
+      step_seconds:
+        type: integer
+      to:
+        type: string
+    type: object
   store.Monitor:
     properties:
       created_at:
@@ -95,8 +134,35 @@ definitions:
         type: integer
       interval_seconds:
         type: integer
+      last_checked_at:
+        type: string
+      last_error:
+        type: string
+      last_http_code:
+        type: integer
+      next_check_at:
+        type: string
+      status:
+        type: string
       url:
         type: string
+      version:
+        type: integer
+    type: object
+  store.MonitorHistory:
+    properties:
+      monitor:
+        $ref: '#/definitions/store.Monitor'
+      percentage:
+        type: number
+      points:
+        items:
+          $ref: '#/definitions/store.HistoryPoint'
+        type: array
+      successful:
+        type: integer
+      total:
+        type: integer
     type: object
 info:
   contact: {}
@@ -771,6 +837,64 @@ paths:
       security:
       - BearerAuth: []
       summary: Fetch a monitor favicon
+      tags:
+      - monitors
+  /monitors/history:
+    post:
+      consumes:
+      - application/json
+      description: Batch of 1-25 unique owned monitor IDs. Period 24h uses 5-minute
+        steps, 7d hourly, 30d 3-hourly. Empty buckets have null percentages. Shares
+        the 120 requests/minute monitor limit.
+      parameters:
+      - description: Monitor IDs and period
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/httpserver.historyRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/store.HistoryResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "415":
+          description: Unsupported Media Type
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          headers:
+            Retry-After:
+              description: Seconds until retry
+              type: string
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/httpresponse.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Get monitor history
       tags:
       - monitors
   /monitors/list:
