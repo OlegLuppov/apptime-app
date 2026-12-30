@@ -6,6 +6,8 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/auth-provider";
 import { Brand } from "@/components/brand";
+import { MonitorHistoryChart, useMonitorHistories } from "@/components/monitor-history";
+import type { HistoryPeriod } from "@/lib/auth-api";
 import { AuthError, avatarUrl, createMonitor, deleteMonitor, errorMessage, formatMonitorInterval, getMonitorFavicon, getMonitors, getProfile, mergeMonitors, monitorPageSize, updateMonitor, validMonitorUrl, type Monitor, type Profile } from "@/lib/auth-api";
 
 /** Displays the authenticated user's monitors and account navigation. */
@@ -20,6 +22,8 @@ export function Dashboard() {
   const profileMenu = useRef<HTMLDetailsElement>(null);
   const [monitors, setMonitors] = useState<Monitor[] | null>(null);
   const [monitorError, setMonitorError] = useState("");
+  const [historyPeriod, setHistoryPeriod] = useState<HistoryPeriod>("24h");
+  const { histories, error: historyError, periods, now: historyNow } = useMonitorHistories(monitors, historyPeriod);
   const [monitorAttempt, setMonitorAttempt] = useState(0);
   const [monitorCursor, setMonitorCursor] = useState<number | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -185,6 +189,8 @@ export function Dashboard() {
       </header>
       <main className="dashboard-main">
         <div className="monitor-heading"><div><p className="eyebrow"><span className="eyebrow-dot" /> ВАШИ САЙТЫ</p><h1>Точки мониторинга</h1><p>Добавьте сайты и выберите частоту опроса.</p></div><button className="button button-primary" type="button" disabled={saving} onClick={openCreate}>Добавить сайт <span>＋</span></button></div>
+        <div className="monitor-periods" aria-label="Период истории">{(["24h", "7d", "30d"] as const).map((period) => <button type="button" key={period} aria-pressed={historyPeriod === period} onClick={() => setHistoryPeriod(period)}>{period === "24h" ? "24 часа" : period === "7d" ? "7 дней" : "30 дней"}</button>)}<span>История сохраняется при смене URL точки.</span></div>
+        {historyError && <p role="alert">{historyError}</p>}
         {showForm && <form className="monitor-form" onSubmit={handleSave} noValidate>
           <h2>{editingId === null ? "Добавить сайт" : "Редактировать сайт"}</h2>
           <div className="field"><label htmlFor="monitor-url">URL сайта</label><input id="monitor-url" type="url" placeholder="https://example.com" value={url} onChange={(event) => setUrl(event.target.value)} disabled={saving} autoFocus /></div>
@@ -194,7 +200,9 @@ export function Dashboard() {
         </form>}
         {monitorError && <p role="alert">{monitorError} <button className="inline-button" onClick={() => { setMonitorError(""); setMonitorAttempt((value) => value + 1); }}>Повторить</button></p>}
         {monitors === null ? !monitorError && <p className="monitor-empty">Загружаем сайты…</p> : monitors.length === 0 ? !monitorError && <p className="monitor-empty">Пока нет добавленных сайтов.</p> : <ul className="monitor-list">{monitors.map((monitor) => <li key={monitor.id}>
-          <div className="monitor-details"><MonitorFavicon key={monitor.url} url={monitor.url} /><div><strong>{monitor.url}</strong><p>{formatMonitorInterval(monitor.interval_seconds)}</p></div></div>
+          <div className="monitor-content"><div className="monitor-details"><MonitorFavicon key={monitor.url} url={monitor.url} /><div><strong>{monitor.url}</strong><p>{formatMonitorInterval(monitor.interval_seconds)}</p></div></div>
+            <MonitorHistoryChart monitor={monitor} history={histories.get(monitor.id)} loading={!histories.has(monitor.id) && !historyError} period={periods.get(monitor.id) || historyPeriod} now={historyNow} />
+          </div>
           <div className="monitor-actions">
             <button className="monitor-action monitor-action-edit" type="button" disabled={saving} aria-label={`Редактировать ${monitor.url}`} onClick={() => openEdit(monitor)}>
               <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m15 5 4 4M4 20l4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11L4 20Z" /></svg>

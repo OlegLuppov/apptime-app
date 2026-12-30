@@ -22,6 +22,9 @@ var monitorRequestLimitsSQL string
 //go:embed 006_monitor_creations.sql
 var monitorCreationsSQL string
 
+//go:embed 007_monitoring.sql
+var monitoringSQL string
+
 // Apply upgrades an existing authentication schema before serving requests.
 func Apply(db *gorm.DB) error {
 	return db.Transaction(func(tx *gorm.DB) error {
@@ -38,6 +41,7 @@ func Apply(db *gorm.DB) error {
 			{"004_monitor_intervals", monitorIntervalsSQL},
 			{"005_monitor_request_limits", monitorRequestLimitsSQL},
 			{"006_monitor_creations", monitorCreationsSQL},
+			{"007_monitoring", monitoringSQL},
 		} {
 			var applied bool
 			if err := tx.Raw(`SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version = ?)`, migration.version).Scan(&applied).Error; err != nil {

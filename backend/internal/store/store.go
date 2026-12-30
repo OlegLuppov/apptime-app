@@ -38,11 +38,19 @@ type RefreshSession struct {
 }
 
 type Monitor struct {
-	ID              int64     `gorm:"primaryKey" json:"id"`
-	UserID          int64     `json:"-"`
-	URL             string    `json:"url"`
-	IntervalSeconds int       `json:"interval_seconds"`
-	CreatedAt       time.Time `json:"created_at"`
+	ID              int64      `gorm:"primaryKey" json:"id"`
+	UserID          int64      `json:"-"`
+	URL             string     `json:"url"`
+	IntervalSeconds int        `json:"interval_seconds"`
+	CreatedAt       time.Time  `json:"created_at"`
+	Version         int64      `json:"version" gorm:"default:1"`
+	NextCheckAt     time.Time  `json:"next_check_at" gorm:"default:CURRENT_TIMESTAMP"`
+	LeaseToken      *string    `json:"-"`
+	LeaseUntil      *time.Time `json:"-"`
+	Status          string     `json:"status" gorm:"default:unknown"`
+	LastCheckedAt   *time.Time `json:"last_checked_at"`
+	LastHTTPCode    *int       `json:"last_http_code"`
+	LastError       *string    `json:"last_error"`
 }
 
 // AllowMonitorRequest atomically limits all monitor requests across server instances.
@@ -99,7 +107,11 @@ func (s *Store) UpdateMonitor(ctx context.Context, userID, id int64, url string,
 	result := s.db.WithContext(ctx).Model(&monitor).
 		Clauses(clause.Returning{}).
 		Where("id = ? AND user_id = ?", id, userID).
-		Updates(map[string]any{"url": url, "interval_seconds": interval})
+		Updates(map[string]any{
+			"url": url, "interval_seconds": interval, "version": gorm.Expr("version + 1"),
+			"next_check_at": gorm.Expr("clock_timestamp()"), "lease_token": nil, "lease_until": nil,
+			"status": "unknown", "last_checked_at": nil, "last_http_code": nil, "last_error": nil,
+		})
 	if result.Error != nil {
 		return Monitor{}, result.Error
 	}
