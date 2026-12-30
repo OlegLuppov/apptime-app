@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { getMonitorHistory, monitorPageSize, type HistoryPeriod, type Monitor, type MonitorHistory } from "@/lib/auth-api";
 
 export function useMonitorHistories(monitors: Monitor[] | null, period: HistoryPeriod) {
@@ -65,11 +65,39 @@ const errorLabels: Record<string, string> = {
 export function MonitorHistoryChart({ monitor, history, loading, period, now }: {
   monitor: Monitor; history?: MonitorHistory; loading: boolean; period: HistoryPeriod; now: number;
 }) {
+  const [activeIndex, setActiveIndex] = useState<number | null>(null);
+  const tooltipId = useId();
   const current = history && history.monitor.version === monitor.version ? history.monitor : monitor;
   const stale = current.last_checked_at && now - Date.parse(current.last_checked_at) > (monitor.interval_seconds * 2 + 10) * 1000;
   const status = stale ? "Нет свежих данных" : current.status === "up" ? "Работает" : current.status === "down" ? "Недоступен" : "Ожидает проверки";
   const points = history?.points || [];
   const percentage = history?.percentage;
+  const activePoint = activeIndex === null ? undefined : points[activeIndex];
+  const step = (period === "24h" ? 300 : period === "7d" ? 3600 : 10800) * 1000;
+  const intervalEnd = (start: string) => new Date(Math.min(Date.parse(start) + step, now));
+  const formatTime = (time: Date) => time.toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
+  function selectPoint(event: PointerEvent<HTMLDivElement>) {
+    if (points.length === 0) return;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const index = Math.floor((event.clientX - bounds.left) / bounds.width * points.length);
+    setActiveIndex(Math.max(0, Math.min(points.length - 1, index)));
+  }
+
+  function navigatePoints(event: KeyboardEvent<HTMLDivElement>) {
+    if (points.length === 0) return;
+    let index = Math.min(activeIndex ?? points.length - 1, points.length - 1);
+    switch (event.key) {
+      case "ArrowLeft": index = Math.max(0, index - 1); break;
+      case "ArrowRight": index = Math.min(points.length - 1, index + 1); break;
+      case "Home": index = 0; break;
+      case "End": index = points.length - 1; break;
+      case "Escape": setActiveIndex(null); return;
+      default: return;
+    }
+    event.preventDefault();
+    setActiveIndex(index);
+  }
   return <div className="monitor-history">
     <div className="monitor-history-summary">
       <span className={`monitor-status monitor-status-${stale ? "unknown" : current.status || "unknown"}`}>{status}</span>
@@ -77,25 +105,26 @@ export function MonitorHistoryChart({ monitor, history, loading, period, now }: 
     </div>
     <p>{current.last_checked_at ? <>Последняя проверка: <time dateTime={current.last_checked_at}>{new Date(current.last_checked_at).toLocaleString("ru-RU")}</time>{current.last_http_code ? ` · HTTP ${current.last_http_code}` : ""}{current.last_error ? ` · ${errorLabels[current.last_error] || "Ошибка проверки"}` : ""}</> : "Первая проверка запускается после сохранения."}</p>
     {loading ? <p role="status">Загружаем график…</p> : <>
-      <svg className="monitor-chart" viewBox="0 0 600 72" role="img" aria-label={`Доступность ${monitor.url}: ${percentage === null || percentage === undefined ? "нет данных" : `${percentage.toFixed(2)}% успешных проверок`}`}>
-        <line x1="0" x2="600" y1="8" y2="8" stroke="currentColor" opacity=".12" />
-        <line x1="0" x2="600" y1="64" y2="64" stroke="currentColor" opacity=".12" />
-        {points.map((point, index) => {
-          const x = index * 600 / Math.max(points.length, 1);
-          const width = 600 / Math.max(points.length, 1);
-          const next = points[index + 1];
-          const y = 64 - (point.percentage || 0) * .56;
-          const description = `${new Date(point.bucket_start).toLocaleString("ru-RU")}: ${point.percentage === null ? "нет данных" : `${point.percentage.toFixed(2)}%; успешных ${point.successful}, неуспешных ${point.total - point.successful}`}`;
-          return <g key={point.bucket_start}>
-            {point.percentage !== null && <>
-              {next && next.percentage !== null && <line x1={x + width / 2} y1={y} x2={x + width * 1.5} y2={64 - next.percentage * .56} stroke={point.percentage === 100 && next.percentage === 100 ? "#527b38" : "#c64c38"} strokeWidth="2" />}
-              <circle cx={x + width / 2} cy={y} r="1.8" fill={point.percentage === 100 ? "#527b38" : "#c64c38"} />
-            </>}
-            <rect x={x} y="0" width={width} height="72" fill="transparent"><title>{description}</title></rect>
-          </g>;
-        })}
-      </svg>
-      <div className="monitor-chart-labels"><span>{points[0] ? new Date(points[0].bucket_start).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : ""}</span><span>100% — все проверки успешны · разрыв — нет данных</span><span>Сейчас</span></div>
+      <div className="monitor-chart" role="group" tabIndex={points.length ? 0 : undefined}
+        aria-label={`История доступности ${monitor.url}. Для выбора интервала используйте стрелки влево и вправо.`}
+        aria-describedby={activePoint ? tooltipId : undefined}
+        onPointerMove={selectPoint} onPointerDown={(event) => { event.currentTarget.focus(); selectPoint(event); }}
+        onPointerLeave={(event) => { if (event.pointerType === "mouse") setActiveIndex(null); }}
+        onFocus={() => setActiveIndex(points.length ? points.length - 1 : null)} onBlur={() => setActiveIndex(null)} onKeyDown={navigatePoints}>
+        <svg viewBox="0 0 600 60" preserveAspectRatio="none" role="img" aria-label={`Доступность: ${percentage === null || percentage === undefined ? "нет данных" : `${percentage.toFixed(2)}% успешных проверок`}`}>
+          {points.map((point, index) => {
+            const width = 600 / Math.max(points.length, 1);
+            const fill = point.percentage === null ? "#e2e5e3" : point.percentage === 100 ? "#28b394" : point.percentage === 0 ? "#df625b" : "#e6b24a";
+            return <rect key={point.bucket_start} x={index * width + width * .15} y="0" width={width * .7} height="60" fill={fill} opacity={activeIndex === index ? .65 : 1} />;
+          })}
+        </svg>
+        {activePoint && <div id={tooltipId} role="tooltip" className="monitor-chart-tooltip" style={{ left: `clamp(0px, ${((activeIndex ?? 0) + .5) * 100 / points.length}%, max(0px, calc(100% - 300px)))` }}>
+          <div>{formatTime(new Date(activePoint.bucket_start))} — {formatTime(intervalEnd(activePoint.bucket_start))}</div>
+          <div>{activePoint.percentage === null ? "Нет данных" : `${activePoint.percentage.toFixed(2)}% успешных · Успешных: ${activePoint.successful}, неуспешных: ${activePoint.total - activePoint.successful}`}</div>
+        </div>}
+      </div>
+      <div className="monitor-chart-labels"><span>{points[0] ? new Date(points[0].bucket_start).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : ""}</span><span>{points.length ? intervalEnd(points[points.length - 1].bucket_start).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }) : ""}</span></div>
+      <div className="monitor-chart-legend"><span><i className="monitor-chart-key monitor-chart-key-up" />Успех</span><span><i className="monitor-chart-key monitor-chart-key-down" />Сбой</span><span><i className="monitor-chart-key monitor-chart-key-mixed" />Частично</span><span><i className="monitor-chart-key monitor-chart-key-empty" />Нет данных</span></div>
     </>}
   </div>;
 }
